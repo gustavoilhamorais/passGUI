@@ -1,0 +1,191 @@
+#![forbid(unsafe_code)]
+
+use passgui::app_state::{AppState, GeneratorMode, ModalState};
+use passgui::config::ThemeMode;
+use passgui::ui::{on_key, view};
+use passgui::vault::PassBackend;
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use std::io::Write;
+use std::process::{Command, Stdio};
+use tempfile::TempDir;
+
+fn create_test_backend() -> (TempDir, PassBackend) {
+    let root = TempDir::new().expect("tempdir");
+    let gnupg = root.path().join("gnupg");
+    let store = root.path().join("store");
+    std::fs::create_dir_all(&gnupg).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&gnupg, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    let batch = "\
+Key-Type: RSA
+Key-Length: 2048
+Name-Real: PassGUI UI Test
+Name-Email: ui-test@example.invalid
+Expire-Date: 0
+%no-protection
+%commit
+";
+    let mut child = Command::new("gpg")
+        .env("GNUPGHOME", &gnupg)
+        .args(["--batch", "--gen-key"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(batch.as_bytes())
+        .unwrap();
+    assert!(child.wait_with_output().unwrap().status.success());
+
+    assert!(
+        Command::new("pass")
+            .env("GNUPGHOME", &gnupg)
+            .env("PASSWORD_STORE_DIR", &store)
+            .args(["init", "ui-test@example.invalid"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    let backend = PassBackend::new(store, Some(gnupg));
+    backend
+        .insert_multiline(
+            "work/acme-cloud",
+            "V4ult!Pass#99\nlogin: alice@example.org\nurl: https://acme.example.org\notpauth://totp/Acme:alice?secret=JBSWY3DPEHPK3PXP\nnotes:\nPrimary cloud login\n",
+            false,
+        )
+        .unwrap();
+    backend
+        .insert_multiline(
+            "personal/example-mail",
+            "MailP@ss12345\nlogin: user@example.net\n",
+            false,
+        )
+        .unwrap();
+    (root, backend)
+}
+
+fn tap(rt: &mut Runtime<AppState>, key: &str) {
+    rt.frame(0.0);
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("element '{key}' not found in view"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn headless_ui_full_e2e_flow() {
+    let (_tmp, backend) = create_test_backend();
+    // Sync mode (worker = None) makes Runtime interactions deterministic in headless tests.
+    let state = AppState::new(backend.clone(), None);
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(state, view, (1080.0, 680.0), env);
+    rt.frame(0.0);
+
+    // 1. Vault loaded with 2 entries.
+    assert_eq!(rt.state.entries.len(), 2);
+
+    // 2. Filter by folder "work".
+    tap(&mut rt, "folder:work");
+    assert_eq!(rt.state.filtered_indices.len(), 1);
+
+    // 3. Select entry -> decrypts -> masked by default.
+    tap(&mut rt, "entry:work/acme-cloud");
+    assert!(rt.state.active_entry.is_some());
+    assert!(!rt.state.password_revealed);
+
+    // 4. Accessibility tree must NOT leak the plaintext password while masked!
+    let a11y_masked = rt.accessibility_json();
+    assert!(
+        !a11y_masked.contains("V4ult!Pass#99"),
+        "masked password leaked into accessibility tree!"
+    );
+
+    // 5. Reveal password -> then hide again.
+    tap(&mut rt, "reveal-password-btn");
+    assert!(rt.state.password_revealed);
+    tap(&mut rt, "reveal-password-btn");
+    assert!(!rt.state.password_revealed);
+
+    // 6. Copy password & copy TOTP (sets clipboard countdown).
+    tap(&mut rt, "copy-password-btn");
+    assert!(rt.state.clipboard_secret.is_some());
+    tap(&mut rt, "copy-totp-btn");
+    assert!(rt.state.clipboard_secret.is_some());
+
+    // 7. Open Generator modal, switch to Passphrase, regenerate, close.
+    tap(&mut rt, "open-generator");
+    assert!(matches!(rt.state.modal, Some(ModalState::Generator(_))));
+    tap(&mut rt, "gen-mode-phrase");
+    if let Some(ModalState::Generator(g)) = &rt.state.modal {
+        assert_eq!(g.mode, GeneratorMode::Passphrase);
+        assert!(g.preview.contains('-'));
+    } else {
+        panic!("expected generator modal");
+    }
+    tap(&mut rt, "gen-close-btn");
+    assert!(rt.state.modal.is_none());
+
+    // 8. Open Settings modal, cycle theme, close.
+    tap(&mut rt, "open-settings-btn");
+    assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+    let before_theme = rt.state.config.theme;
+    tap(&mut rt, "settings-theme-btn");
+    assert_ne!(rt.state.config.theme, before_theme);
+    assert_eq!(rt.state.config.theme, ThemeMode::Dark);
+    tap(&mut rt, "settings-close-btn");
+    assert!(rt.state.modal.is_none());
+
+    // 9. Create a new entry via Editor modal and verify it persists in real pass store.
+    tap(&mut rt, "folder-all");
+    tap(&mut rt, "new-entry-btn");
+    assert!(matches!(rt.state.modal, Some(ModalState::Editor(_))));
+    if let Some(ModalState::Editor(ed)) = rt.state.modal.as_mut() {
+        ed.path = rune::TextEdit::new("personal/new-service");
+        ed.username = rune::TextEdit::new("newuser@example.org");
+        ed.password = rune::TextEdit::new("Cr3ated-In-UI!99");
+        ed.url = rune::TextEdit::new("https://new.example.org");
+    }
+    rt.frame(1.0 / 60.0);
+    tap(&mut rt, "editor-save-btn");
+    assert!(rt.state.modal.is_none());
+    assert_eq!(rt.state.entries.len(), 3);
+    assert!(
+        backend
+            .show("personal/new-service")
+            .unwrap()
+            .contains("Cr3ated-In-UI!99")
+    );
+
+    // 10. Delete the newly created entry via Delete Confirmation modal.
+    tap(&mut rt, "delete-entry-btn");
+    assert!(matches!(
+        rt.state.modal,
+        Some(ModalState::ConfirmDelete { .. })
+    ));
+    tap(&mut rt, "delete-confirm-btn");
+    assert!(rt.state.modal.is_none());
+    assert_eq!(rt.state.entries.len(), 2);
+
+    // 11. Lock vault via keyboard shortcut Ctrl+L -> wipes active entry.
+    tap(&mut rt, "entry:work/acme-cloud");
+    assert!(rt.state.active_entry.is_some());
+    let mut tx = rune::Tx::default();
+    let ev = KeyEvent::new(Key::Command('l'), Mods::default());
+    assert!(on_key(&mut rt.state, &ev, &mut tx));
+    assert!(rt.state.active_entry.is_none());
+}
