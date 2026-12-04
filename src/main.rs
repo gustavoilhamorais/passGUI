@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use passgui::app_state::{AppState, EditorModal, GeneratorModal, ModalState};
-use passgui::tray::start_tray;
-use passgui::ui::icons::export_hicolor_icons;
+use passgui::tray::{build_tray_menu, start_tray};
+use passgui::ui::icons::{export_hicolor_icons, tray_icon};
 use passgui::ui::{on_key, view};
 use passgui::vault::PassBackend;
 use passgui::worker::VaultWorker;
@@ -156,11 +156,22 @@ fn main() {
         *guard = Some(handle.clone());
     }
 
-    // Low-power 1s timer thread that only triggers a UI update when TOTP / clipboard / auto-lock needs it.
+    let tray_slot: Arc<Mutex<Option<rune::Tray>>> = Arc::new(Mutex::new(if !headless {
+        let initial_cfg = passgui::config::AppConfig::load();
+        let has_git = backend.git_status().is_repo;
+        start_tray(handle.clone(), &initial_cfg.recent_entries, has_git)
+    } else {
+        None
+    }));
+
+    // Low-power 1s timer thread that only triggers a UI update when TOTP / clipboard / auto-lock needs it,
+    // and keeps the topbar tray icon badge + menu in sync with recent entries and clipboard state.
     let stop_flag = Arc::new(AtomicBool::new(false));
     if !headless {
         let stop_timer = stop_flag.clone();
         let timer_handle = handle.clone();
+        let tray_for_timer = tray_slot.clone();
+        let last_tray_state = Arc::new(Mutex::new((Vec::<String>::new(), false, false)));
         std::thread::Builder::new()
             .name("passgui-tick".into())
             .spawn(move || {
@@ -169,10 +180,38 @@ fn main() {
                     if stop_timer.load(Ordering::Relaxed) {
                         break;
                     }
-                    timer_handle.update(|s, tx| {
+                    let tray_ref = tray_for_timer.clone();
+                    let last_ref = last_tray_state.clone();
+                    timer_handle.update(move |s, tx| {
                         let _ = s.drain_worker(Some(tx));
                         if s.needs_periodic_tick() {
                             s.tick(tx);
+                        }
+                        let active_clip = s.clipboard_remaining_secs().is_some();
+                        let current = (
+                            s.config.recent_entries.clone(),
+                            s.git_status.is_repo,
+                            active_clip,
+                        );
+                        if let Ok(mut prev) = last_ref.lock()
+                            && *prev != current
+                        {
+                            if let Ok(guard) = tray_ref.lock()
+                                && let Some(tray) = guard.as_ref()
+                            {
+                                if prev.0 != current.0 || prev.1 != current.1 {
+                                    tray.set_menu(build_tray_menu(&current.0, current.1));
+                                }
+                                if prev.2 != current.2 {
+                                    let _ = tray.set_icon(tray_icon(current.2));
+                                    tray.set_tooltip(if current.2 {
+                                        "passGUI — Secret in clipboard (auto-clearing)"
+                                    } else {
+                                        "passGUI — Click to open"
+                                    });
+                                }
+                            }
+                            *prev = current;
                         }
                     });
                 }
@@ -180,14 +219,9 @@ fn main() {
             .ok();
     }
 
-    let _tray = if !headless {
-        let initial_cfg = passgui::config::AppConfig::load();
-        let has_git = backend.git_status().is_repo;
-        start_tray(handle.clone(), &initial_cfg.recent_entries, has_git)
-    } else {
-        None
-    };
-
     app.run();
     stop_flag.store(true, Ordering::Relaxed);
+    if let Ok(mut guard) = tray_slot.lock() {
+        let _ = guard.take();
+    }
 }
