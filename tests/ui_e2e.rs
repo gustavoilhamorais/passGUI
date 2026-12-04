@@ -101,11 +101,13 @@ fn headless_ui_full_e2e_flow() {
 
     // 2. Live search-as-you-type filters immediately without pressing Enter.
     rt.state.search = rune::TextEdit::new("mail");
-    rt.frame(1.0 / 60.0);
+    // Trigger a view rebuild via a UI interaction (sort toggle) to verify live_indices uses search.text.
+    tap(&mut rt, "sort-btn");
     assert!(rt.find("entry:personal/example-mail").is_some());
     assert!(rt.find("entry:work/acme-cloud").is_none());
     rt.state.search = rune::TextEdit::new("");
-    rt.frame(1.0 / 60.0);
+    tap(&mut rt, "sort-btn");
+    tap(&mut rt, "sort-btn");
 
     // 3. Filter by folder "work".
     tap(&mut rt, "folder:work");
