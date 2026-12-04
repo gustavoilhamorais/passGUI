@@ -1,0 +1,571 @@
+use crate::config::{AppConfig, ThemeMode};
+use crate::generator::{
+    PassphraseOptions, PasswordOptions, generate_passphrase, generate_password,
+};
+use crate::pass_format::ParsedEntry;
+use crate::vault::{
+    FolderCount, GitStatus, GrepMatch, PassBackend, SortMode, VaultEntryMeta, build_folder_tree,
+    filter_and_sort_entries,
+};
+use crate::worker::{VaultWorker, WorkerRequest, WorkerResponse};
+use rune::{SecretCopy, TextEdit, Tx};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeneratorMode {
+    Password,
+    Passphrase,
+}
+
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub message: String,
+    pub is_error: bool,
+    pub expires_at: Instant,
+}
+
+#[derive(Clone, Debug)]
+pub struct EditorModal {
+    pub is_new: bool,
+    pub original_path: Option<String>,
+    pub raw_mode: bool,
+    pub path: TextEdit,
+    pub username: TextEdit,
+    pub password: TextEdit,
+    pub url: TextEdit,
+    pub totp: TextEdit,
+    pub notes: TextEdit,
+    pub raw_body: TextEdit,
+}
+
+impl EditorModal {
+    pub fn new_entry(default_folder: Option<&str>) -> Self {
+        let initial_path = default_folder
+            .filter(|f| !f.is_empty())
+            .map(|f| format!("{f}/"))
+            .unwrap_or_default();
+        Self {
+            is_new: true,
+            original_path: None,
+            raw_mode: false,
+            path: TextEdit::new(&initial_path),
+            username: TextEdit::new(""),
+            password: TextEdit::new(""),
+            url: TextEdit::new(""),
+            totp: TextEdit::new(""),
+            notes: TextEdit::new(""),
+            raw_body: TextEdit::new(""),
+        }
+    }
+
+    pub fn from_existing(path: &str, entry: &ParsedEntry) -> Self {
+        Self {
+            is_new: false,
+            original_path: Some(path.to_owned()),
+            raw_mode: false,
+            path: TextEdit::new(path),
+            username: TextEdit::new(entry.username.as_deref().unwrap_or("")),
+            password: TextEdit::new(entry.secret.as_str()),
+            url: TextEdit::new(entry.urls.first().map(String::as_str).unwrap_or("")),
+            totp: TextEdit::new(entry.totp.as_deref().map(String::as_str).unwrap_or("")),
+            notes: TextEdit::new(&entry.notes),
+            raw_body: TextEdit::new(entry.raw.as_str()),
+        }
+    }
+
+    pub fn build_content(&self) -> Zeroizing<String> {
+        if self.raw_mode {
+            let mut body = self.raw_body.text().to_owned();
+            if !body.ends_with('\n') {
+                body.push('\n');
+            }
+            return Zeroizing::new(body);
+        }
+        let mut lines = vec![self.password.text().to_owned()];
+        let user = self.username.text().trim();
+        if !user.is_empty() {
+            lines.push(format!("login: {user}"));
+        }
+        let url = self.url.text().trim();
+        if !url.is_empty() {
+            lines.push(format!("url: {url}"));
+        }
+        let totp = self.totp.text().trim();
+        if !totp.is_empty() {
+            if totp.starts_with("otpauth://") {
+                lines.push(totp.to_owned());
+            } else {
+                lines.push(format!("totp: {totp}"));
+            }
+        }
+        let notes = self.notes.text().trim_end_matches('\n');
+        if !notes.trim().is_empty() {
+            lines.push("notes:".to_owned());
+            lines.push(notes.to_owned());
+        }
+        let mut out = lines.join("\n");
+        out.push('\n');
+        Zeroizing::new(out)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct GeneratorModal {
+    pub mode: GeneratorMode,
+    pub pw_opts: PasswordOptions,
+    pub phrase_opts: PassphraseOptions,
+    pub preview: Zeroizing<String>,
+}
+
+impl GeneratorModal {
+    pub fn new(pw_opts: PasswordOptions, phrase_opts: PassphraseOptions) -> Self {
+        let preview = generate_password(&pw_opts);
+        Self {
+            mode: GeneratorMode::Password,
+            pw_opts,
+            phrase_opts,
+            preview,
+        }
+    }
+
+    pub fn regenerate(&mut self) {
+        self.preview = match self.mode {
+            GeneratorMode::Password => generate_password(&self.pw_opts),
+            GeneratorMode::Passphrase => generate_passphrase(&self.phrase_opts),
+        };
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct RenameModal {
+    pub old_path: String,
+    pub new_path: TextEdit,
+    pub duplicate: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum ModalState {
+    Editor(Box<EditorModal>),
+    Generator(GeneratorModal),
+    ConfirmDelete { path: String },
+    Rename(RenameModal),
+    Settings,
+}
+
+pub struct AppState {
+    pub store_dir_display: String,
+    pub config: AppConfig,
+    pub entries: Vec<VaultEntryMeta>,
+    pub folders: Vec<FolderCount>,
+    pub filtered_indices: Vec<usize>,
+    pub selected_folder: Option<String>,
+    pub search: TextEdit,
+    pub sort_mode: SortMode,
+    pub selected_path: Option<String>,
+    pub active_entry: Option<ParsedEntry>,
+    pub decrypting: bool,
+    pub show_raw: bool,
+    pub password_revealed: bool,
+    pub deep_search_active: bool,
+    pub deep_search_results: Vec<GrepMatch>,
+    pub git_status: GitStatus,
+    pub modal: Option<ModalState>,
+    pub toast: Option<Toast>,
+    pub clipboard_secret: Option<(SecretCopy, Instant, u64)>,
+    pub last_activity: Instant,
+    pub list_scroll_start: usize,
+    pub focus_search_pending: bool,
+    pub worker: Option<VaultWorker>,
+    pub sync_backend: Option<PassBackend>,
+}
+
+impl AppState {
+    pub fn new(backend: PassBackend, worker: Option<VaultWorker>) -> Self {
+        let store_dir_display = backend.store_dir().display().to_string();
+        let config = AppConfig::load();
+        let sync_backend = if worker.is_none() {
+            Some(backend)
+        } else {
+            None
+        };
+        let mut state = Self {
+            store_dir_display,
+            config,
+            entries: Vec::new(),
+            folders: Vec::new(),
+            filtered_indices: Vec::new(),
+            selected_folder: None,
+            search: TextEdit::new(""),
+            sort_mode: SortMode::NameAsc,
+            selected_path: None,
+            active_entry: None,
+            decrypting: false,
+            show_raw: false,
+            password_revealed: false,
+            deep_search_active: false,
+            deep_search_results: Vec::new(),
+            git_status: GitStatus::default(),
+            modal: None,
+            toast: None,
+            clipboard_secret: None,
+            last_activity: Instant::now(),
+            list_scroll_start: 0,
+            focus_search_pending: false,
+            worker,
+            sync_backend,
+        };
+        state.request(WorkerRequest::RefreshVault);
+        state
+    }
+
+    /// Synthetic demo vault for deterministic headless visual snapshots (zero real user data).
+    pub fn demo(dark: bool) -> Self {
+        let mut config = AppConfig::default();
+        config.theme = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+        let entries = vec![
+            VaultEntryMeta {
+                path: "work/acme-cloud".into(),
+                name: "acme-cloud".into(),
+                folder: "work".into(),
+                modified_unix: 1_760_000_000,
+            },
+            VaultEntryMeta {
+                path: "work/ci-deploy-key".into(),
+                name: "ci-deploy-key".into(),
+                folder: "work".into(),
+                modified_unix: 1_759_900_000,
+            },
+            VaultEntryMeta {
+                path: "personal/example-mail".into(),
+                name: "example-mail".into(),
+                folder: "personal".into(),
+                modified_unix: 1_759_800_000,
+            },
+            VaultEntryMeta {
+                path: "finance/sample-card".into(),
+                name: "sample-card".into(),
+                folder: "finance".into(),
+                modified_unix: 1_759_700_000,
+            },
+            VaultEntryMeta {
+                path: "notes/recovery-codes".into(),
+                name: "recovery-codes".into(),
+                folder: "notes".into(),
+                modified_unix: 1_759_600_000,
+            },
+        ];
+        let folders = build_folder_tree(&entries);
+        let filtered_indices = filter_and_sort_entries(&entries, None, "", SortMode::NameAsc);
+        let sample_raw = "V4ult-Demo!Pass#2026\nlogin: demo@example.org\nurl: https://cloud.example.org/login\notpauth://totp/AcmeCloud:demo?secret=JBSWY3DPEHPK3PXP&issuer=AcmeCloud\nregion: us-east-1\nnotes:\nDemo vault entry for headless UI snapshot.\n";
+        let active_entry = Some(ParsedEntry::parse(sample_raw));
+
+        Self {
+            store_dir_display: "~/.password-store (demo)".into(),
+            config,
+            entries,
+            folders,
+            filtered_indices,
+            selected_folder: None,
+            search: TextEdit::new(""),
+            sort_mode: SortMode::NameAsc,
+            selected_path: Some("work/acme-cloud".into()),
+            active_entry,
+            decrypting: false,
+            show_raw: false,
+            password_revealed: false,
+            deep_search_active: false,
+            deep_search_results: Vec::new(),
+            git_status: GitStatus {
+                is_repo: true,
+                branch: "main".into(),
+                dirty_count: 0,
+                ahead: 0,
+                behind: 0,
+            },
+            modal: None,
+            toast: None,
+            clipboard_secret: None,
+            last_activity: Instant::now(),
+            list_scroll_start: 0,
+            focus_search_pending: false,
+            worker: None,
+            sync_backend: None,
+        }
+    }
+
+    pub fn is_dark(&self, system_dark: bool) -> bool {
+        match self.config.theme {
+            ThemeMode::System => system_dark,
+            ThemeMode::Dark => true,
+            ThemeMode::Light => false,
+        }
+    }
+
+    pub fn touch(&mut self) {
+        self.last_activity = Instant::now();
+    }
+
+    pub fn set_toast(&mut self, message: impl Into<String>, is_error: bool) {
+        self.toast = Some(Toast {
+            message: message.into(),
+            is_error,
+            expires_at: Instant::now() + Duration::from_secs(4),
+        });
+    }
+
+    pub fn rebuild_filter(&mut self) {
+        self.filtered_indices = filter_and_sort_entries(
+            &self.entries,
+            self.selected_folder.as_deref(),
+            self.search.text(),
+            self.sort_mode,
+        );
+        if self.list_scroll_start >= self.filtered_indices.len() {
+            self.list_scroll_start = 0;
+        }
+    }
+
+    pub fn request(&mut self, req: WorkerRequest) {
+        if let Some(worker) = &self.worker {
+            worker.send(req);
+        } else if let Some(backend) = self.sync_backend.clone() {
+            let resp = crate::worker::handle_request(&backend, req);
+            self.apply_response(resp, None);
+        }
+    }
+
+    pub fn drain_worker(&mut self, mut tx: Option<&mut Tx>) -> bool {
+        let responses = match &self.worker {
+            Some(w) => w.drain(),
+            None => return false,
+        };
+        if responses.is_empty() {
+            return false;
+        }
+        for resp in responses {
+            self.apply_response(resp, tx.as_deref_mut());
+        }
+        true
+    }
+
+    pub fn apply_response(&mut self, resp: WorkerResponse, tx: Option<&mut Tx>) {
+        match resp {
+            WorkerResponse::VaultRefreshed { entries, git } => {
+                self.git_status = git;
+                match entries {
+                    Ok(list) => {
+                        self.entries = list;
+                        self.folders = build_folder_tree(&self.entries);
+                        self.rebuild_filter();
+                    }
+                    Err(e) => self.set_toast(format!("Failed to index vault: {e}"), true),
+                }
+            }
+            WorkerResponse::EntryDecrypted { path, result } => {
+                if self.selected_path.as_deref() == Some(path.as_str()) {
+                    self.decrypting = false;
+                    match result {
+                        Ok(parsed) => {
+                            self.active_entry = Some(parsed);
+                            self.password_revealed = false;
+                            self.show_raw = false;
+                            self.config.record_recent(&path);
+                            let _ = self.config.save();
+                        }
+                        Err(e) => {
+                            self.active_entry = None;
+                            self.set_toast(format!("Decrypt failed: {e}"), true);
+                        }
+                    }
+                }
+            }
+            WorkerResponse::QuickCopyReady { path, secret } => match secret {
+                Ok(sec) => {
+                    if let Some(tx) = tx {
+                        self.copy_secret_text(tx, sec.as_str(), &format!("Copied password for {path}"));
+                    }
+                    self.config.record_recent(&path);
+                    let _ = self.config.save();
+                }
+                Err(e) => self.set_toast(format!("Copy failed: {e}"), true),
+            },
+            WorkerResponse::EntrySaved { path, result } => match result {
+                Ok(()) => {
+                    self.modal = None;
+                    self.set_toast(format!("Saved {path}"), false);
+                    self.selected_path = Some(path.clone());
+                    self.decrypting = true;
+                    self.request(WorkerRequest::RefreshVault);
+                    self.request(WorkerRequest::DecryptEntry { path });
+                }
+                Err(e) => self.set_toast(format!("Save failed: {e}"), true),
+            },
+            WorkerResponse::EntryRenamed {
+                old_path,
+                new_path,
+                result,
+            } => match result {
+                Ok(()) => {
+                    self.modal = None;
+                    self.set_toast(format!("Moved {old_path} -> {new_path}"), false);
+                    self.selected_path = Some(new_path.clone());
+                    self.request(WorkerRequest::RefreshVault);
+                    self.request(WorkerRequest::DecryptEntry { path: new_path });
+                }
+                Err(e) => self.set_toast(format!("Move failed: {e}"), true),
+            },
+            WorkerResponse::EntryDuplicated { dst_path, result } => match result {
+                Ok(()) => {
+                    self.modal = None;
+                    self.set_toast(format!("Duplicated to {dst_path}"), false);
+                    self.selected_path = Some(dst_path.clone());
+                    self.request(WorkerRequest::RefreshVault);
+                    self.request(WorkerRequest::DecryptEntry { path: dst_path });
+                }
+                Err(e) => self.set_toast(format!("Duplicate failed: {e}"), true),
+            },
+            WorkerResponse::EntryDeleted { path, result } => match result {
+                Ok(()) => {
+                    self.modal = None;
+                    if self.selected_path.as_deref() == Some(path.as_str()) {
+                        self.selected_path = None;
+                        self.active_entry = None;
+                    }
+                    self.set_toast(format!("Deleted {path}"), false);
+                    self.request(WorkerRequest::RefreshVault);
+                }
+                Err(e) => self.set_toast(format!("Delete failed: {e}"), true),
+            },
+            WorkerResponse::DeepSearchDone { query, result } => match result {
+                Ok(matches) => {
+                    self.deep_search_active = true;
+                    let count = matches.len();
+                    self.deep_search_results = matches;
+                    self.set_toast(format!("Deep search '{query}': {count} match(es)"), false);
+                }
+                Err(e) => self.set_toast(format!("Deep search failed: {e}"), true),
+            },
+            WorkerResponse::GitSyncDone { op, result, git } => {
+                self.git_status = git;
+                match result {
+                    Ok(msg) => {
+                        let summary = if msg.is_empty() { "up to date" } else { &msg };
+                        self.set_toast(format!("git {op}: {summary}"), false);
+                        if op == "pull" {
+                            self.request(WorkerRequest::RefreshVault);
+                        }
+                    }
+                    Err(e) => self.set_toast(format!("git {op} failed: {e}"), true),
+                }
+            }
+            WorkerResponse::GpgLocked { result } => match result {
+                Ok(()) => self.set_toast("Vault locked and GPG cache cleared", false),
+                Err(e) => self.set_toast(format!("Vault locked (gpg-agent: {e})"), false),
+            },
+        }
+    }
+
+    pub fn select_entry(&mut self, path: String) {
+        self.touch();
+        self.selected_path = Some(path.clone());
+        self.active_entry = None;
+        self.password_revealed = false;
+        self.show_raw = false;
+        self.decrypting = true;
+        self.request(WorkerRequest::DecryptEntry { path });
+    }
+
+    pub fn copy_secret_text(&mut self, tx: &mut Tx, secret: &str, toast_msg: &str) {
+        self.touch();
+        let secs = self.config.clipboard_clear_secs;
+        let ttl = if secs > 0 {
+            Some(Duration::from_secs(secs))
+        } else {
+            None
+        };
+        let handle = tx.copy_secret(secret, ttl);
+        if secs > 0 {
+            self.clipboard_secret = Some((handle, Instant::now(), secs));
+            self.set_toast(format!("{toast_msg} (clears in {secs}s)"), false);
+        } else {
+            self.clipboard_secret = None;
+            self.set_toast(toast_msg.to_owned(), false);
+        }
+    }
+
+    pub fn clear_clipboard(&mut self, tx: &mut Tx) {
+        if let Some((handle, _, _)) = self.clipboard_secret.take() {
+            tx.clear_secret(&handle);
+        } else {
+            tx.copy_text("");
+        }
+        self.set_toast("Clipboard cleared", false);
+    }
+
+    pub fn lock_vault(&mut self, tx: Option<&mut Tx>) {
+        self.active_entry = None;
+        self.password_revealed = false;
+        self.show_raw = false;
+        self.decrypting = false;
+        if let Some(tx) = tx
+            && let Some((handle, _, _)) = self.clipboard_secret.take()
+        {
+            tx.clear_secret(&handle);
+        }
+        self.request(WorkerRequest::LockGpgAgent);
+    }
+
+    pub fn clipboard_remaining_secs(&self) -> Option<u64> {
+        let (_, started, total) = self.clipboard_secret.as_ref()?;
+        let elapsed = started.elapsed().as_secs();
+        total.checked_sub(elapsed).filter(|&r| r > 0)
+    }
+
+    pub fn needs_periodic_tick(&self) -> bool {
+        let has_totp = self
+            .active_entry
+            .as_ref()
+            .and_then(|e| e.totp.as_ref())
+            .is_some();
+        let has_clip = self.clipboard_remaining_secs().is_some();
+        let has_toast = self.toast.is_some();
+        let has_autolock = self.active_entry.is_some() && self.config.auto_lock_secs > 0;
+        has_totp || has_clip || has_toast || has_autolock
+    }
+
+    pub fn tick(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if let Some(toast) = &self.toast
+            && Instant::now() >= toast.expires_at
+        {
+            self.toast = None;
+            changed = true;
+        }
+        if let Some((_, started, total)) = &self.clipboard_secret
+            && started.elapsed().as_secs() >= *total
+        {
+            self.clipboard_secret = None;
+            changed = true;
+        }
+        if self.active_entry.is_some()
+            && self.config.auto_lock_secs > 0
+            && self.last_activity.elapsed().as_secs() >= self.config.auto_lock_secs
+        {
+            self.lock_vault(Some(tx));
+            changed = true;
+        }
+        if self
+            .active_entry
+            .as_ref()
+            .and_then(|e| e.totp.as_ref())
+            .is_some()
+        {
+            changed = true;
+        }
+        if self.clipboard_secret.is_some() {
+            changed = true;
+        }
+        changed
+    }
+}
