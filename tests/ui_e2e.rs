@@ -1,16 +1,25 @@
 #![forbid(unsafe_code)]
 
-use passgui::app_state::{AppState, GeneratorMode, ModalState};
+use passgui::app_state::{AppState, GeneratorMode, LockScreen, ModalState};
 use passgui::config::ThemeMode;
+use passgui::ui::lock::{self, OPEN_SECS};
 use passgui::ui::splash::{self, SPLASH_SECS};
 use passgui::ui::view;
+use passgui::unlock::UnlockMode;
 use passgui::vault::PassBackend;
-use rune::{Env, Runtime};
+use rune::{Env, Key, Runtime, TextEdit};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
+const LOCK_PASS: &str = "correct horse battery";
+
 fn create_test_backend() -> (TempDir, PassBackend) {
+    create_backend(None)
+}
+
+/// A pass store with two entries, whose GPG key has `passphrase` (or none).
+fn create_backend(passphrase: Option<&str>) -> (TempDir, PassBackend) {
     let root = TempDir::new().expect("tempdir");
     let gnupg = root.path().join("gnupg");
     let store = root.path().join("store");
@@ -21,18 +30,17 @@ fn create_test_backend() -> (TempDir, PassBackend) {
         std::fs::set_permissions(&gnupg, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 
-    let batch = "\
-Key-Type: RSA
-Key-Length: 2048
-Name-Real: PassGUI UI Test
-Name-Email: ui-test@example.invalid
-Expire-Date: 0
-%no-protection
-%commit
-";
+    let protection = match passphrase {
+        Some(p) => format!("Passphrase: {p}"),
+        None => "%no-protection".to_owned(),
+    };
+    let batch = format!(
+        "Key-Type: RSA\nKey-Length: 2048\nName-Real: PassGUI UI Test\n\
+         Name-Email: ui-test@example.invalid\nExpire-Date: 0\n{protection}\n%commit\n"
+    );
     let mut child = Command::new("gpg")
         .env("GNUPGHOME", &gnupg)
-        .args(["--batch", "--gen-key"])
+        .args(["--batch", "--pinentry-mode", "loopback", "--gen-key"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -89,6 +97,26 @@ fn tap_at(rt: &mut Runtime<AppState>, x: f32, y: f32) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
+}
+
+fn type_text(rt: &mut Runtime<AppState>, text: &str) {
+    rt.key(Key::Text(text.to_owned()).into());
+    rt.frame(1.0 / 60.0);
+}
+
+fn press_enter(rt: &mut Runtime<AppState>) {
+    rt.key(Key::Enter.into());
+    rt.frame(1.0 / 60.0);
+}
+
+fn runtime_with(state: AppState) -> Runtime<AppState> {
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(state, view, (1080.0, 680.0), env);
+    rt.frame(0.0);
+    rt
 }
 
 fn demo_runtime() -> Runtime<AppState> {
@@ -310,4 +338,201 @@ fn headless_ui_full_e2e_flow() {
     assert!(rt.state.active_entry.is_some());
     tap(&mut rt, "lock-vault-btn");
     assert!(rt.state.active_entry.is_none());
+}
+
+/// A key with a passphrase puts the lock screen up at launch, with nothing of the vault behind
+/// it; a wrong passphrase keeps it shut, and the right one opens it onto a working vault.
+#[test]
+fn passphrase_key_locks_at_launch_and_opens_with_the_right_passphrase() {
+    let (_tmp, backend) = create_backend(Some(LOCK_PASS));
+    let mut rt = runtime_with(AppState::new(backend, None));
+    assert_eq!(rt.state.unlock.mode, UnlockMode::Passphrase);
+    assert!(rt.state.is_locked());
+    assert!(rt.find("lock-screen").is_some());
+    assert!(
+        rt.find("folder:work").is_none(),
+        "the vault is drawn behind the lock screen"
+    );
+    assert!(
+        !rt.accessibility_json().to_string().contains("acme-cloud"),
+        "entry names leak past the lock screen"
+    );
+    assert!(rt.has_secure_focus(), "the passphrase field takes focus");
+
+    type_text(&mut rt, "not it");
+    press_enter(&mut rt);
+    let lock = rt.state.lock.as_ref().expect("still locked");
+    assert_eq!(lock.failures, 1);
+    assert!(lock.passphrase.text.is_empty(), "the field clears");
+    assert!(rt.state.is_locked());
+    assert!(
+        rt.find("lock-field-1").is_some(),
+        "the field replays its shake"
+    );
+
+    type_text(&mut rt, LOCK_PASS);
+    assert!(
+        !rt.accessibility_json().to_string().contains(LOCK_PASS),
+        "the typed passphrase reached the accessibility tree"
+    );
+    press_enter(&mut rt);
+    assert!(!rt.state.is_locked());
+    assert!(rt.state.lock.as_ref().is_some_and(|l| l.opening));
+    assert!(
+        rt.find("folder:work").is_some(),
+        "the vault comes back under the opening lock"
+    );
+    assert!(rt.find("lock-mark-open").is_some());
+
+    assert_eq!(lock::remaining(&mut rt.state, 10.0), Some(OPEN_SECS));
+    assert_eq!(lock::remaining(&mut rt.state, 10.0 + OPEN_SECS), Some(0.0));
+    rt.state.finish_unlock();
+    rt.invalidate();
+    // Let the lock screen's exit play out.
+    rt.frame(2.0);
+    rt.frame(3.0);
+    assert!(rt.state.lock.is_none());
+    assert!(rt.presented("lock-screen").is_none());
+    assert!(rt.find("keyring-warning").is_none());
+
+    // gpg-agent holds the passphrase now: entries decrypt without asking.
+    tap(&mut rt, "entry:work/acme-cloud");
+    assert!(
+        rt.state.active_entry.is_some(),
+        "selected={:?} decrypting={} toast={:?} lock={} presented={:?}",
+        rt.state.selected_path,
+        rt.state.decrypting,
+        rt.state.toast.as_ref().map(|t| t.message.clone()),
+        rt.state.lock.is_some(),
+        rt.presented("lock-screen").map(|p| p.0),
+    );
+
+    tap(&mut rt, "lock-vault-btn");
+    assert!(rt.state.is_locked());
+    assert!(rt.state.active_entry.is_none());
+    assert!(rt.find("lock-screen").is_some());
+}
+
+/// When gpg-agent forgets the passphrase behind passGUI's back (its cache expires), the next
+/// decrypt puts the lock screen up instead of letting gpg prompt, and finishes after unlocking.
+#[test]
+fn a_decrypt_after_gpg_agent_forgets_brings_the_lock_back_then_finishes() {
+    let (_tmp, backend) = create_backend(Some(LOCK_PASS));
+    let mut state = AppState::new(backend.clone(), None);
+    state.lock.as_mut().expect("locked at launch").passphrase = TextEdit::new(LOCK_PASS).secure();
+    state.submit_unlock();
+    state.finish_unlock();
+    assert!(state.lock.is_none());
+    backend.lock_gpg_agent().unwrap();
+
+    let mut rt = runtime_with(state);
+    tap(&mut rt, "entry:work/acme-cloud");
+    assert!(rt.state.is_locked(), "the lock screen didn't come back");
+    assert!(rt.state.active_entry.is_none());
+    assert!(rt.state.wants_window, "a hidden window should open for it");
+
+    rt.state.lock.as_mut().unwrap().passphrase = TextEdit::new(LOCK_PASS).secure();
+    rt.state.submit_unlock();
+    assert!(
+        rt.state.active_entry.is_some(),
+        "the decrypt that found the key locked runs once it opens"
+    );
+}
+
+/// The launch splash and the lock screen share one layout, so the splash fades into the lock
+/// screen; the splash still skips on a press with the lock screen under it.
+#[test]
+fn splash_hands_over_to_the_lock_screen() {
+    let mut state = AppState::demo(true);
+    state.unlock.mode = UnlockMode::Passphrase;
+    state.active_entry = None;
+    state.lock = Some(LockScreen::new());
+    state.splash = true;
+    let mut rt = demo_runtime_with(state);
+    // Past the splash's entrance, with its mark at rest.
+    rt.frame(1.0);
+    let (lock_mark, _) = rt.presented("lock-mark").expect("lock mark drawn");
+    let (splash_mark, _) = rt.presented("splash-mark").expect("splash mark drawn");
+    assert_eq!(
+        (lock_mark[0], lock_mark[1]),
+        (splash_mark[0], splash_mark[1]),
+        "the splash and the lock screen don't line up"
+    );
+    tap(&mut rt, "lock-passphrase");
+    assert!(!rt.state.splash, "a press should skip the splash");
+    assert!(rt.state.is_locked());
+}
+
+/// While the desktop keyring unlocks the vault, the sidebar and Settings say so and lead to the
+/// dialog that explains it; locking puts up no lock screen.
+#[test]
+fn keyring_unlock_is_flagged_and_explained() {
+    let mut state = AppState::demo(true);
+    state.unlock.mode = UnlockMode::Keyring;
+    let mut rt = demo_runtime_with(state);
+
+    tap(&mut rt, "keyring-warning");
+    assert!(matches!(rt.state.modal, Some(ModalState::Keyring(_))));
+    assert!(rt.find("keyring-passphrase").is_some());
+    tap(&mut rt, "keyring-keep-btn");
+    assert!(rt.state.modal.is_none());
+
+    tap(&mut rt, "open-settings-btn");
+    assert!(rt.find("settings-keyring-callout").is_some());
+    tap(&mut rt, "settings-keyring-btn");
+    assert!(matches!(rt.state.modal, Some(ModalState::Keyring(_))));
+    tap(&mut rt, "keyring-keep-btn");
+
+    tap(&mut rt, "lock-vault-btn");
+    assert!(rt.state.lock.is_none());
+    assert!(rt.find("lock-screen").is_none());
+}
+
+/// The keyring dialog proves the passphrase is known before turning keyring unlock off: a
+/// wrong one shakes the field and changes nothing; the right one switches to the lock screen.
+#[test]
+fn keyring_dialog_checks_the_passphrase_before_switching() {
+    let (tmp, backend) = create_backend(Some(LOCK_PASS));
+    let conf = tmp.path().join("gnupg").join("gpg-agent.conf");
+    let mut state = AppState::new(backend, None);
+    // As if pinentry had saved the passphrase in the keyring.
+    state.lock = None;
+    state.unlock.mode = UnlockMode::Keyring;
+    let mut rt = runtime_with(state);
+
+    tap(&mut rt, "keyring-warning");
+    assert!(
+        rt.has_secure_focus(),
+        "the dialog's passphrase field takes focus"
+    );
+    type_text(&mut rt, "not it");
+    press_enter(&mut rt);
+    let Some(ModalState::Keyring(m)) = &rt.state.modal else {
+        panic!("the keyring dialog closed on a wrong passphrase");
+    };
+    assert_eq!(m.failures, 1);
+    assert!(m.error.is_some());
+    assert!(rt.find("keyring-error").is_some());
+    assert!(rt.find("keyring-field-1").is_some());
+    assert!(
+        !std::fs::read_to_string(&conf)
+            .unwrap_or_default()
+            .contains("no-allow-external-cache"),
+        "a wrong passphrase changed gpg-agent.conf"
+    );
+
+    type_text(&mut rt, LOCK_PASS);
+    tap(&mut rt, "keyring-require-btn");
+    assert!(rt.state.modal.is_none());
+    assert_eq!(rt.state.unlock.mode, UnlockMode::Passphrase);
+    assert!(
+        std::fs::read_to_string(&conf)
+            .unwrap()
+            .contains("no-allow-external-cache")
+    );
+    assert!(rt.find("keyring-warning").is_none());
+    assert!(
+        !rt.state.is_locked(),
+        "the vault stays open after switching"
+    );
 }

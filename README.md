@@ -16,6 +16,9 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
 - **Secret Clipboard & Memory Hygiene**:
   - Uses Rune's `SecretCopy` (suppresses Linux clipboard history managers and auto-clears after a configurable timeout, default 45s).
   - Decrypted secrets are held in `Zeroizing<String>` and wiped on lock (`Ctrl+L`), auto-lock idle timeout, or window close.
+- **A lock that actually locks**:
+  - When your GPG key needs its passphrase, passGUI opens behind a lock screen and returns to it on lock, idle timeout, or when `gpg-agent` forgets the passphrase. The passphrase goes straight to gpg (loopback pinentry) and is cached in `gpg-agent`, never kept by passGUI.
+  - If your passphrase is saved in the desktop keyring (pinentry's "Save in password manager"), gpg never asks for it, so the vault is locked only while your computer is. passGUI flags this in the sidebar and Settings, and can switch to asking for the passphrase: after you confirm it, it deletes the keyring copy and sets `no-allow-external-cache` in `gpg-agent.conf` (which also affects other GPG tools).
 - **Background Mode & Topbar Tray Icon**:
   - Closing the window hides passGUI to the Linux StatusNotifierItem topbar tray and **releases the GPU device** (`release_gpu_when_closed()`) for minimal idle RAM/CPU.
   - Tray menu: Open, Quick Search, Generate & Copy Password, Recent Entries quick-copy, Clear Clipboard, Lock Vault (flushes `gpg-agent`), Sync Vault, Settings, Quit.
@@ -28,7 +31,7 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
 | `Ctrl+K` / `Ctrl+F` | Focus vault search |
 | `Ctrl+N` | Create new entry |
 | `Ctrl+G` | Open password / passphrase generator |
-| `Ctrl+L` | Lock vault & flush `gpg-agent` cache |
+| `Ctrl+L` | Lock vault & flush `gpg-agent` cache (shows the lock screen when the key has a passphrase) |
 | `Ctrl+R` | Refresh vault index |
 | `Ctrl+,` | Open settings |
 | `Ctrl+W` | Close window to tray |

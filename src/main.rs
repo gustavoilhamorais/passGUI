@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
 
-use passgui::app_state::{AppState, EditorModal, GeneratorModal, ModalState};
+use passgui::app_state::{AppState, EditorModal, GeneratorModal, LockScreen, ModalState};
 use passgui::config::AppConfig;
 use passgui::tray::{build_tray_menu, start_tray};
 use passgui::ui::icons::{export_hicolor_icons, tray_icon};
-use passgui::ui::{on_key, splash, view};
+use passgui::ui::{on_key, poll, view};
+use passgui::unlock::UnlockMode;
 use passgui::vault::PassBackend;
 use passgui::worker::VaultWorker;
 use rune::{App, AppSpec, Tx};
@@ -28,8 +29,13 @@ fn init_state() -> AppState {
         if let Ok(guard) = wake_handle.lock()
             && let Some(handle) = guard.as_ref()
         {
-            handle.update(|s, tx| {
+            let opener = handle.clone();
+            handle.update(move |s, tx| {
                 s.drain_worker(Some(tx));
+                // A request found the key locked while the window may be hidden (a tray copy).
+                if std::mem::take(&mut s.wants_window) {
+                    opener.open();
+                }
             });
         }
     });
@@ -156,6 +162,36 @@ fn main() {
                 *s = AppState::demo(true);
                 s.splash = true;
             }),
+            ("lock", |s| {
+                *s = AppState::demo(true);
+                s.unlock.mode = UnlockMode::Passphrase;
+                s.active_entry = None;
+                s.lock = Some(LockScreen::new());
+            }),
+            ("lock-wrong", |s| {
+                *s = AppState::demo(true);
+                s.unlock.mode = UnlockMode::Passphrase;
+                s.active_entry = None;
+                let mut lock = LockScreen::new();
+                lock.failures = 1;
+                s.lock = Some(lock);
+            }),
+            ("lock-opening", |s| {
+                *s = AppState::demo(true);
+                s.unlock.mode = UnlockMode::Passphrase;
+                let mut lock = LockScreen::new();
+                lock.opening = true;
+                s.lock = Some(lock);
+            }),
+            ("keyring", |s| {
+                *s = AppState::demo(true);
+                s.unlock.mode = UnlockMode::Keyring;
+                s.open_keyring_modal();
+            }),
+            ("keyring-sidebar", |s| {
+                *s = AppState::demo(true);
+                s.unlock.mode = UnlockMode::Keyring;
+            }),
             ("editor", |s| {
                 *s = AppState::demo(true);
                 s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_entry(Some(
@@ -164,7 +200,7 @@ fn main() {
             }),
         ],
         on_key: Some(on_key),
-        poll: Some(splash::poll),
+        poll: Some(poll),
         ..AppSpec::new("passGUI", (1160.0, 720.0), init_state, view)
     })
     .keep_running()

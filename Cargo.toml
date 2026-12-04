@@ -26,6 +26,8 @@ getrandom = "0.3"
 hmac = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
+# Secret Service (desktop keyring) lookups; Rune already builds zbus with async-io.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
 tempfile = "3"

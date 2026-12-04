@@ -104,8 +104,14 @@ impl PassBackend {
     }
 
     fn pass_cmd(&self) -> Command {
-        let mut cmd = Command::new("pass");
+        let mut cmd = self.gpg_cmd("pass");
         cmd.env("PASSWORD_STORE_DIR", &self.store_dir);
+        cmd
+    }
+
+    /// `program` (`gpg`, `gpgconf`, `gpg-connect-agent`, ...) run against this store's GNUPGHOME.
+    pub fn gpg_cmd(&self, program: &str) -> Command {
+        let mut cmd = Command::new(program);
         if let Some(gpg) = &self.gnupg_home {
             cmd.env("GNUPGHOME", gpg);
         }
@@ -344,12 +350,10 @@ impl PassBackend {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     }
 
+    /// Reloads gpg-agent, which flushes every passphrase it has cached and rereads its config.
     pub fn lock_gpg_agent(&self) -> Result<(), String> {
-        let mut cmd = Command::new("gpgconf");
-        if let Some(gpg) = &self.gnupg_home {
-            cmd.env("GNUPGHOME", gpg);
-        }
-        let output = cmd
+        let output = self
+            .gpg_cmd("gpgconf")
             .args(["--reload", "gpg-agent"])
             .stdin(Stdio::null())
             .output()

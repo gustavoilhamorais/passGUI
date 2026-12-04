@@ -7,6 +7,7 @@ pub mod pass_format;
 pub mod totp;
 pub mod tray;
 pub mod ui;
+pub mod unlock;
 pub mod vault;
 pub mod wordlist;
 pub mod worker;

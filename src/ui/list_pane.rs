@@ -93,7 +93,7 @@ pub fn list_pane(s: &AppState, p: Palette, live_indices: &[usize]) -> El {
                 if q.is_empty() {
                     s.set_toast("Type something to search inside entries", false);
                 } else {
-                    s.request(WorkerRequest::DeepSearch { query: q });
+                    s.request_decrypt(WorkerRequest::DeepSearch { query: q });
                 }
             })
         });
@@ -193,7 +193,7 @@ pub fn list_pane(s: &AppState, p: Palette, live_indices: &[usize]) -> El {
             )
             .group_opacity(if is_selected { 1.0 } else { 0.0 }, 1.0)
             .on_press(move |s: &mut AppState| {
-                s.request(WorkerRequest::QuickCopyPassword {
+                s.request_decrypt(WorkerRequest::QuickCopyPassword {
                     path: copy_path.clone(),
                 });
             });

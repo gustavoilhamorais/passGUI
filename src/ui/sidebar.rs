@@ -3,6 +3,7 @@ use crate::ui::glyphs;
 use crate::ui::icons::brand_mark_pixels;
 use crate::ui::kit::{self, RADIUS, RADIUS_LG, Tone};
 use crate::ui::theme::{Palette, font};
+use crate::unlock::UnlockMode;
 use crate::worker::WorkerRequest;
 use rune::{Color, Cursor, El, Icon, ScrollSpec, col, el, icon, row, text};
 
@@ -155,7 +156,50 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
     if s.git_status.is_repo {
         root = root.child(git_card(s, p));
     }
+    if s.unlock.mode == UnlockMode::Keyring {
+        root = root.child(keyring_warning(p));
+    }
     root.child(footer(p))
+}
+
+/// Shown while the desktop keyring unlocks the vault: locking can't keep it shut.
+fn keyring_warning(p: Palette) -> El {
+    row()
+        .key("keyring-warning")
+        .role("button")
+        .label("Your desktop keyring unlocks this vault")
+        .help("Your GPG passphrase is saved in the desktop keyring, so the vault unlocks whenever your session does")
+        .w_full()
+        .px(10.0)
+        .py(7.0)
+        .gap(9.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(p.warning_soft)
+        .border(1.0, p.warning.alpha(0.3))
+        .hover_brightness(1.08)
+        .press_brightness(0.95)
+        .cursor(Cursor::Pointer)
+        .on_press(|s: &mut AppState| s.open_keyring_modal())
+        .child(icon(&glyphs::ALERT, 16.0).color(p.warning))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    text("Keyring unlocks this vault")
+                        .font(font::CAPTION_STRONG)
+                        .color(p.warning)
+                        .truncate(),
+                )
+                .child(
+                    text("Locked only while your computer is")
+                        .font(font::CAPTION)
+                        .color(p.text_muted)
+                        .truncate(),
+                ),
+        )
 }
 
 fn section_header(label: &str, p: Palette) -> El {

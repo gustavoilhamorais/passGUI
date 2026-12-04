@@ -3,6 +3,7 @@ use crate::generator::{
     PassphraseOptions, PasswordOptions, generate_passphrase, generate_password,
 };
 use crate::pass_format::ParsedEntry;
+use crate::unlock::{Passphrase, UnlockError, UnlockMode, UnlockStatus};
 use crate::vault::{
     FolderCount, GitStatus, GrepMatch, PassBackend, SortMode, VaultEntryMeta, build_folder_tree,
     filter_and_sort_entries,
@@ -144,6 +145,34 @@ pub struct RenameModal {
     pub duplicate: bool,
 }
 
+/// Explains that the desktop keyring unlocks the vault and offers to ask for the passphrase
+/// instead, which takes the passphrase once to prove it's known.
+#[derive(Clone, Debug)]
+pub struct KeyringModal {
+    pub passphrase: TextEdit,
+    pub checking: bool,
+    /// Wrong passphrases so far: each one replays the field's shake.
+    pub failures: u32,
+    pub error: Option<String>,
+}
+
+impl KeyringModal {
+    pub fn new() -> Self {
+        Self {
+            passphrase: TextEdit::new("").secure(),
+            checking: false,
+            failures: 0,
+            error: None,
+        }
+    }
+}
+
+impl Default for KeyringModal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum ModalState {
     Editor(Box<EditorModal>),
@@ -151,6 +180,41 @@ pub enum ModalState {
     ConfirmDelete { path: String },
     Rename(Box<RenameModal>),
     Settings,
+    Keyring(Box<KeyringModal>),
+}
+
+/// passGUI's lock screen, up while the store's key waits for its passphrase.
+pub struct LockScreen {
+    pub passphrase: TextEdit,
+    /// gpg is checking the passphrase.
+    pub checking: bool,
+    /// Wrong passphrases so far: each one replays the shake.
+    pub failures: u32,
+    /// The passphrase was right: the lock plays its opening, then lifts.
+    pub opening: bool,
+    /// Frame time of the opening's first poll, which starts its clock.
+    pub opening_t0: Option<f64>,
+    /// A request that found the key locked, sent again once it opens.
+    pub pending: Option<Box<WorkerRequest>>,
+}
+
+impl LockScreen {
+    pub fn new() -> Self {
+        Self {
+            passphrase: TextEdit::new("").secure(),
+            checking: false,
+            failures: 0,
+            opening: false,
+            opening_t0: None,
+            pending: None,
+        }
+    }
+}
+
+impl Default for LockScreen {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 pub struct AppState {
@@ -182,6 +246,16 @@ pub struct AppState {
     pub splash: bool,
     /// Frame time of the splash's first poll, which starts its clock.
     pub splash_t0: Option<f64>,
+    /// How the store's key unlocks; decides whether passGUI has a lock screen.
+    pub unlock: UnlockStatus,
+    /// The lock screen, while it's up.
+    pub lock: Option<LockScreen>,
+    /// The next unlock check puts the lock screen up if the key needs a typed passphrase: at
+    /// launch, and after a lock.
+    pub lock_on_check: bool,
+    /// The lock screen has to be seen to answer a request: the tray and the worker's wake-up
+    /// open the window.
+    pub wants_window: bool,
 }
 
 impl AppState {
@@ -220,8 +294,13 @@ impl AppState {
             sync_backend,
             splash: false,
             splash_t0: None,
+            unlock: UnlockStatus::default(),
+            lock: None,
+            lock_on_check: true,
+            wants_window: false,
         };
         state.request(WorkerRequest::RefreshVault);
+        state.request(WorkerRequest::CheckUnlock);
         state
     }
 
@@ -301,6 +380,10 @@ impl AppState {
             sync_backend: None,
             splash: false,
             splash_t0: None,
+            unlock: UnlockStatus::default(),
+            lock: None,
+            lock_on_check: false,
+            wants_window: false,
         }
     }
 
@@ -338,6 +421,150 @@ impl AppState {
         );
         if self.list_scroll_start >= self.filtered_indices.len() {
             self.list_scroll_start = 0;
+        }
+    }
+
+    /// Sends a request that decrypts. When the key needs a typed passphrase, it waits for the
+    /// lock screen while that's up, and the worker hands it back if gpg-agent has forgotten the
+    /// passphrase meanwhile.
+    pub fn request_decrypt(&mut self, req: WorkerRequest) {
+        if self.unlock.mode != UnlockMode::Passphrase {
+            return self.request(req);
+        }
+        if self.is_locked() {
+            if let Some(lock) = self.lock.as_mut() {
+                lock.pending = Some(Box::new(req));
+            }
+            self.wants_window = true;
+            return;
+        }
+        let keygrips = self.unlock.keygrips.clone();
+        self.request(WorkerRequest::Guarded {
+            keygrips,
+            request: Box::new(req),
+        });
+    }
+
+    /// The lock screen is up and hasn't been opened yet.
+    pub fn is_locked(&self) -> bool {
+        self.lock.as_ref().is_some_and(|l| !l.opening)
+    }
+
+    /// Puts the lock screen up (or keeps the one that's up), hiding everything decrypted.
+    fn engage_lock(&mut self) {
+        self.modal = None;
+        self.active_entry = None;
+        self.password_revealed = false;
+        self.show_raw = false;
+        if !self.is_locked() {
+            self.lock = Some(LockScreen::new());
+        }
+    }
+
+    /// Return on the lock screen: has gpg check the passphrase typed there.
+    pub fn submit_unlock(&mut self) {
+        let Some(lock) = self.lock.as_mut() else {
+            return;
+        };
+        if lock.checking || lock.opening || lock.passphrase.text.is_empty() {
+            return;
+        }
+        lock.checking = true;
+        let passphrase = Passphrase::new(&lock.passphrase.text);
+        let status = self.unlock.clone();
+        self.request(WorkerRequest::Unlock { status, passphrase });
+    }
+
+    /// Called once the lock screen's opening has played.
+    pub fn finish_unlock(&mut self) {
+        if self.lock.as_ref().is_some_and(|l| l.opening) {
+            self.lock = None;
+        }
+    }
+
+    fn unlock_finished(&mut self, result: Result<(), UnlockError>, tx: Option<&mut Tx>) {
+        let Some(lock) = self.lock.as_mut() else {
+            return;
+        };
+        lock.checking = false;
+        match result {
+            Ok(()) => {
+                lock.opening = true;
+                lock.opening_t0 = None;
+                let pending = lock.pending.take();
+                if let Some(tx) = tx {
+                    tx.animated();
+                    tx.request_poll();
+                }
+                self.touch();
+                if let Some(req) = pending {
+                    self.request_decrypt(*req);
+                }
+            }
+            Err(UnlockError::WrongPassphrase) => {
+                lock.failures += 1;
+                lock.passphrase = TextEdit::new("").secure();
+                if let Some(tx) = tx {
+                    tx.animated();
+                    tx.focus(crate::ui::lock::PASSPHRASE_KEY, false);
+                }
+            }
+            Err(UnlockError::Failed(e)) => self.set_toast(format!("Unlock failed: {e}"), true),
+        }
+    }
+
+    pub fn open_keyring_modal(&mut self) {
+        self.modal = Some(ModalState::Keyring(Box::default()));
+    }
+
+    /// "Ask for passphrase" in the keyring dialog.
+    pub fn submit_require_passphrase(&mut self) {
+        let Some(ModalState::Keyring(m)) = self.modal.as_mut() else {
+            return;
+        };
+        if m.checking || m.passphrase.text.is_empty() {
+            return;
+        }
+        m.checking = true;
+        m.error = None;
+        let passphrase = Passphrase::new(&m.passphrase.text);
+        let status = self.unlock.clone();
+        self.request(WorkerRequest::RequirePassphrase { status, passphrase });
+    }
+
+    fn require_passphrase_finished(
+        &mut self,
+        status: UnlockStatus,
+        result: Result<(), UnlockError>,
+        tx: Option<&mut Tx>,
+    ) {
+        self.unlock = status;
+        let err = match result {
+            Ok(()) => {
+                if matches!(self.modal, Some(ModalState::Keyring(_))) {
+                    self.modal = None;
+                }
+                self.set_toast("passGUI now asks for your GPG passphrase to unlock", false);
+                return;
+            }
+            Err(e) => e,
+        };
+        let Some(ModalState::Keyring(m)) = self.modal.as_mut() else {
+            self.set_toast(format!("Couldn't turn off keyring unlock: {err}"), true);
+            return;
+        };
+        m.checking = false;
+        match err {
+            UnlockError::WrongPassphrase => {
+                m.failures += 1;
+                m.passphrase = TextEdit::new("").secure();
+                m.error = Some("That passphrase doesn't unlock your GPG key.".to_owned());
+                if let Some(tx) = tx {
+                    tx.animated();
+                    tx.focus(crate::ui::modals::KEYRING_PASSPHRASE_KEY, false);
+                }
+            }
+            UnlockError::Failed(e) => m.error = Some(e),
         }
     }
 
@@ -412,7 +639,7 @@ impl AppState {
                     self.selected_path = Some(path.clone());
                     self.decrypting = true;
                     self.request(WorkerRequest::RefreshVault);
-                    self.request(WorkerRequest::DecryptEntry { path });
+                    self.request_decrypt(WorkerRequest::DecryptEntry { path });
                 }
                 Err(e) => self.set_toast(format!("Save failed: {e}"), true),
             },
@@ -426,7 +653,7 @@ impl AppState {
                     self.set_toast(format!("Moved {old_path} -> {new_path}"), false);
                     self.selected_path = Some(new_path.clone());
                     self.request(WorkerRequest::RefreshVault);
-                    self.request(WorkerRequest::DecryptEntry { path: new_path });
+                    self.request_decrypt(WorkerRequest::DecryptEntry { path: new_path });
                 }
                 Err(e) => self.set_toast(format!("Move failed: {e}"), true),
             },
@@ -436,7 +663,7 @@ impl AppState {
                     self.set_toast(format!("Duplicated to {dst_path}"), false);
                     self.selected_path = Some(dst_path.clone());
                     self.request(WorkerRequest::RefreshVault);
-                    self.request(WorkerRequest::DecryptEntry { path: dst_path });
+                    self.request_decrypt(WorkerRequest::DecryptEntry { path: dst_path });
                 }
                 Err(e) => self.set_toast(format!("Duplicate failed: {e}"), true),
             },
@@ -474,10 +701,38 @@ impl AppState {
                     Err(e) => self.set_toast(format!("git {op} failed: {e}"), true),
                 }
             }
-            WorkerResponse::GpgLocked { result } => match result {
-                Ok(()) => self.set_toast("Vault locked and GPG cache cleared", false),
-                Err(e) => self.set_toast(format!("Vault locked (gpg-agent: {e})"), false),
+            WorkerResponse::GpgLocked { result } => match (result, self.unlock.mode) {
+                // The lock screen says it.
+                (Ok(()), UnlockMode::Passphrase) => {}
+                (Ok(()), UnlockMode::Keyring) => self.set_toast(
+                    "Locked, but your desktop keyring will unlock it on the next decrypt",
+                    false,
+                ),
+                (Ok(()), _) => self.set_toast("Vault locked and GPG cache cleared", false),
+                (Err(e), _) => self.set_toast(format!("Vault locked (gpg-agent: {e})"), false),
             },
+            WorkerResponse::UnlockChecked(status) => {
+                self.unlock = status;
+                if std::mem::take(&mut self.lock_on_check)
+                    && self.unlock.mode == UnlockMode::Passphrase
+                {
+                    self.engage_lock();
+                }
+            }
+            WorkerResponse::Unlocked { result } => self.unlock_finished(result, tx),
+            WorkerResponse::PassphraseRequired { status, result } => {
+                self.require_passphrase_finished(status, result, tx)
+            }
+            WorkerResponse::PassphraseNeeded { retry } => {
+                self.engage_lock();
+                if let Some(lock) = self.lock.as_mut() {
+                    lock.pending = Some(retry);
+                }
+                self.wants_window = true;
+                if let Some(tx) = tx {
+                    tx.animated();
+                }
+            }
         }
     }
 
@@ -488,7 +743,7 @@ impl AppState {
         self.password_revealed = false;
         self.show_raw = false;
         self.decrypting = true;
-        self.request(WorkerRequest::DecryptEntry { path });
+        self.request_decrypt(WorkerRequest::DecryptEntry { path });
     }
 
     pub fn copy_secret_text(&mut self, tx: &mut Tx, secret: &str, toast_msg: &str) {
@@ -512,16 +767,33 @@ impl AppState {
         self.set_toast("Clipboard cleared", false);
     }
 
+    /// Wipes everything decrypted (open entry, dialogs, copied secret), flushes gpg-agent and
+    /// puts the lock screen up when the key needs a typed passphrase.
     pub fn lock_vault(&mut self, tx: Option<&mut Tx>) {
         self.active_entry = None;
         self.password_revealed = false;
         self.show_raw = false;
         self.decrypting = false;
         self.clipboard_secret = None;
+        self.modal = None;
         if let Some(tx) = tx {
             tx.clear_secret_clipboard();
         }
+        if self.unlock.mode == UnlockMode::Passphrase {
+            self.engage_lock();
+        }
         self.request(WorkerRequest::LockGpgAgent);
+        // The keyring may have gained or lost the passphrase since the last check.
+        self.lock_on_check = true;
+        self.request(WorkerRequest::CheckUnlock);
+    }
+
+    /// Idle time locks the vault while an entry is open, or at any time when there's a lock
+    /// screen to put up.
+    fn auto_lock_armed(&self) -> bool {
+        self.config.auto_lock_secs > 0
+            && (self.active_entry.is_some()
+                || (self.unlock.mode == UnlockMode::Passphrase && self.lock.is_none()))
     }
 
     pub fn clipboard_remaining_secs(&self) -> Option<u64> {
@@ -538,7 +810,7 @@ impl AppState {
             .is_some();
         let has_clip = self.clipboard_remaining_secs().is_some();
         let has_toast = self.toast.is_some();
-        let has_autolock = self.active_entry.is_some() && self.config.auto_lock_secs > 0;
+        let has_autolock = self.auto_lock_armed();
         has_totp || has_clip || has_toast || has_autolock
     }
 
@@ -556,8 +828,7 @@ impl AppState {
             self.clipboard_secret = None;
             changed = true;
         }
-        if self.active_entry.is_some()
-            && self.config.auto_lock_secs > 0
+        if self.auto_lock_armed()
             && self.last_activity.elapsed().as_secs() >= self.config.auto_lock_secs
         {
             self.lock_vault(Some(tx));

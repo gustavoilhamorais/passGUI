@@ -1,4 +1,5 @@
 use crate::pass_format::ParsedEntry;
+use crate::unlock::{self, Passphrase, UnlockError, UnlockStatus};
 use crate::vault::{GitStatus, GrepMatch, PassBackend, VaultEntryMeta};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -35,6 +36,24 @@ pub enum WorkerRequest {
     GitPull,
     GitPush,
     LockGpgAgent,
+    /// Work out how the store's key unlocks ([`unlock::status`]).
+    CheckUnlock,
+    /// A passphrase typed on the lock screen.
+    Unlock {
+        status: UnlockStatus,
+        passphrase: Passphrase,
+    },
+    /// Stop the desktop keyring from unlocking the vault ([`unlock::require_passphrase`]).
+    RequirePassphrase {
+        status: UnlockStatus,
+        passphrase: Passphrase,
+    },
+    /// `request` decrypts: run it only while gpg-agent still has the passphrase for `keygrips`,
+    /// else hand it back, so passGUI shows its lock screen instead of gpg popping up a prompt.
+    Guarded {
+        keygrips: Vec<String>,
+        request: Box<WorkerRequest>,
+    },
 }
 
 #[derive(Debug)]
@@ -79,6 +98,19 @@ pub enum WorkerResponse {
     },
     GpgLocked {
         result: Result<(), String>,
+    },
+    UnlockChecked(UnlockStatus),
+    Unlocked {
+        result: Result<(), UnlockError>,
+    },
+    PassphraseRequired {
+        /// Checked again after the change.
+        status: UnlockStatus,
+        result: Result<(), UnlockError>,
+    },
+    /// gpg-agent has forgotten the passphrase: `retry` runs once the lock screen opens.
+    PassphraseNeeded {
+        retry: Box<WorkerRequest>,
     },
 }
 
@@ -190,5 +222,23 @@ pub fn handle_request(backend: &PassBackend, req: WorkerRequest) -> WorkerRespon
         WorkerRequest::LockGpgAgent => WorkerResponse::GpgLocked {
             result: backend.lock_gpg_agent(),
         },
+        WorkerRequest::CheckUnlock => WorkerResponse::UnlockChecked(unlock::status(backend)),
+        WorkerRequest::Unlock { status, passphrase } => WorkerResponse::Unlocked {
+            result: unlock::verify(backend, &status, &passphrase),
+        },
+        WorkerRequest::RequirePassphrase { status, passphrase } => {
+            let result = unlock::require_passphrase(backend, &status, &passphrase);
+            WorkerResponse::PassphraseRequired {
+                status: unlock::status(backend),
+                result,
+            }
+        }
+        WorkerRequest::Guarded { keygrips, request } => {
+            if unlock::is_cached(backend, &keygrips) {
+                handle_request(backend, *request)
+            } else {
+                WorkerResponse::PassphraseNeeded { retry: request }
+            }
+        }
     }
 }

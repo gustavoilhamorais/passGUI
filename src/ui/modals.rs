@@ -1,16 +1,34 @@
 use crate::app_state::{
-    AppState, EditorModal, GeneratorModal, GeneratorMode, ModalState, RenameModal,
+    AppState, EditorModal, GeneratorModal, GeneratorMode, KeyringModal, ModalState, RenameModal,
 };
 use crate::config::ThemeMode;
 use crate::generator::{assess_strength, generate_password};
 use crate::ui::glyphs;
 use crate::ui::kit::{self, RADIUS, RADIUS_LG, RADIUS_SM, RADIUS_XL, Tone};
 use crate::ui::theme::{Palette, font};
+use crate::unlock::UnlockMode;
 use crate::worker::WorkerRequest;
-use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, col, el, icon, row, text, text_input};
+use rune::{
+    Beat, Color, Cursor, Easing, El, Icon, MotionIntent, ScrollSpec, Sequence, TextEdit,
+    Transition, col, el, icon, row, text, text_input,
+};
 
 /// Clear space kept above and below a modal card in a short window.
 const MODAL_MARGIN: f32 = 24.0;
+
+pub const KEYRING_PASSPHRASE_KEY: &str = "keyring-passphrase";
+
+/// A rejected passphrase in the keyring dialog shakes its field.
+static SHAKE: [Beat; 6] = [
+    Beat::new(0.0),
+    Beat::new(0.05)
+        .translate(-8.0, 0.0)
+        .easing(Easing::EASE_OUT),
+    Beat::new(0.13).translate(7.0, 0.0),
+    Beat::new(0.21).translate(-4.0, 0.0),
+    Beat::new(0.29).translate(2.0, 0.0),
+    Beat::new(0.36).translate(0.0, 0.0).easing(Easing::EASE_OUT),
+];
 
 /// `window_h` caps the card's height; a card taller than the window scrolls its body.
 pub fn modal_overlay(s: &AppState, p: Palette, window_h: f32) -> Option<El> {
@@ -21,6 +39,7 @@ pub fn modal_overlay(s: &AppState, p: Palette, window_h: f32) -> Option<El> {
         ModalState::ConfirmDelete { path } => confirm_delete_modal(path, p),
         ModalState::Rename(ren) => rename_modal(ren, p),
         ModalState::Settings => settings_modal(s, p),
+        ModalState::Keyring(m) => keyring_modal(m, p),
     };
 
     Some(
@@ -857,10 +876,11 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                 ),
         );
 
-    let body = col()
-        .w_full()
-        .gap(16.0)
-        .child(vault)
+    let mut body = col().w_full().gap(16.0).child(vault);
+    if s.unlock.mode == UnlockMode::Keyring {
+        body = body.child(keyring_callout(p));
+    }
+    let body = body
         .child(setting_block(
             "Appearance",
             "Follow the desktop or force a theme",
@@ -976,6 +996,164 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
         ]),
         p,
     )
+}
+
+fn keyring_modal(m: &KeyringModal, p: Palette) -> El {
+    let para = |t: &str| {
+        text(t.to_owned())
+            .font(font::BODY)
+            .color(p.text_secondary)
+            .wrap()
+    };
+    let n = m.failures;
+    let wrong = n > 0 && m.passphrase.text.is_empty();
+    let field = kit::passphrase_input(
+        KEYRING_PASSPHRASE_KEY,
+        "Your GPG passphrase",
+        &m.passphrase,
+        "Type your GPG passphrase to confirm",
+        wrong,
+        p,
+        |s: &mut AppState| match s.modal.as_mut() {
+            Some(ModalState::Keyring(m)) => &mut m.passphrase,
+            _ => &mut s.search,
+        },
+        AppState::submit_require_passphrase,
+    )
+    .key(format!("keyring-field-{n}"))
+    .transition(Transition::none());
+    let field = if n > 0 {
+        field
+            .sequence(Sequence::new(&SHAKE).release())
+            .motion_intent(MotionIntent::JIGGLE)
+    } else {
+        field
+    };
+
+    let mut offer = col()
+        .w_full()
+        .gap(8.0)
+        .padding(14.0)
+        .radius(RADIUS_LG)
+        .fill(p.input_bg)
+        .border(1.0, p.border_subtle)
+        .child(
+            text("Ask for the passphrase instead")
+                .font(font::BODY_STRONG)
+                .color(p.text),
+        )
+        .child(
+            text(
+                "passGUI deletes the copy saved in the keyring and turns off gpg-agent's \
+                 keyring cache. From then on it asks for your passphrase whenever it's locked, \
+                 and other GPG tools (pass in a terminal, git signing) ask too.",
+            )
+            .font(font::CAPTION)
+            .color(p.text_muted)
+            .wrap(),
+        )
+        .child(el().h(2.0))
+        .child(field);
+    if let Some(err) = &m.error {
+        offer = offer.child(
+            text(err.clone())
+                .key("keyring-error")
+                .role("alert")
+                .font(font::CAPTION)
+                .color(p.danger)
+                .wrap(),
+        );
+    }
+
+    let body = col()
+        .w_full()
+        .gap(12.0)
+        .child(para(
+            "Your GPG passphrase is saved in the desktop keyring, which opens when you log in. \
+             gpg takes the passphrase from there without asking you.",
+        ))
+        .child(para(
+            "So the vault is locked only while your computer is. Locking passGUI hides what's \
+             on screen, and the next decrypt quietly unlocks it again.",
+        ))
+        .child(offer);
+
+    let confirm = kit::button(
+        "keyring-require-btn",
+        if m.checking {
+            "Checking…"
+        } else {
+            "Ask for passphrase"
+        },
+        Some(&glyphs::LOCK),
+        Tone::Primary,
+        p,
+    )
+    .label("Require Passphrase")
+    .on_press(|s: &mut AppState| s.submit_require_passphrase());
+    let footer = footer_buttons(vec![
+        kit::button(
+            "keyring-keep-btn",
+            "Keep keyring unlock",
+            None,
+            Tone::Ghost,
+            p,
+        )
+        .on_press(|s: &mut AppState| s.modal = None),
+        confirm,
+    ]);
+
+    shell(
+        "keyring-modal",
+        &glyphs::ALERT,
+        p.warning,
+        p.warning_soft,
+        "Your desktop keyring unlocks this vault",
+        Some("It unlocks whenever your session does"),
+        500.0,
+        None,
+        body,
+        footer,
+        p,
+    )
+}
+
+/// Settings' warning that the desktop keyring unlocks the vault.
+fn keyring_callout(p: Palette) -> El {
+    row()
+        .key("settings-keyring-callout")
+        .w_full()
+        .padding(12.0)
+        .gap(12.0)
+        .center_y()
+        .radius(RADIUS_LG)
+        .fill(p.warning_soft)
+        .border(1.0, p.warning.alpha(0.35))
+        .child(icon(&glyphs::ALERT, 18.0).color(p.warning))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text("Your desktop keyring unlocks this vault")
+                        .font(font::BODY_STRONG)
+                        .color(p.text),
+                )
+                .child(
+                    text(
+                        "Locking hides the screen; the vault stays open until your computer locks.",
+                    )
+                    .font(font::CAPTION)
+                    .color(p.text_muted)
+                    .wrap(),
+                ),
+        )
+        .child(
+            kit::button("settings-keyring-btn", "Review", None, Tone::Secondary, p)
+                .label("Review keyring unlock")
+                .on_press(|s: &mut AppState| s.open_keyring_modal()),
+        )
 }
 
 fn setting_block(title: &str, hint: &str, control: El, p: Palette) -> El {

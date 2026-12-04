@@ -77,9 +77,14 @@ pub fn start_tray(app_handle: AppHandle<AppState>, recent: &[String], has_git: b
                 if let Some(idx_str) = other.strip_prefix("recent:")
                     && let Ok(idx) = idx_str.parse::<usize>()
                 {
+                    let opener = app_handle.clone();
                     app_handle.update(move |s, _| {
                         if let Some(path) = s.config.recent_entries.get(idx).cloned() {
-                            s.request(WorkerRequest::QuickCopyPassword { path });
+                            s.request_decrypt(WorkerRequest::QuickCopyPassword { path });
+                        }
+                        // Locked: the copy waits for the lock screen, which has to be seen.
+                        if std::mem::take(&mut s.wants_window) {
+                            opener.open();
                         }
                     });
                 }

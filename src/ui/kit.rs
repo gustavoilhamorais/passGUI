@@ -3,6 +3,7 @@
 
 use crate::app_state::AppState;
 use crate::generator::StrengthLevel;
+use crate::ui::glyphs;
 use crate::ui::theme::{Palette, font};
 use rune::tok::TextStyle;
 use rune::{Color, Cursor, El, Icon, TextEdit, col, el, icon, row, text, text_input};
@@ -333,6 +334,54 @@ pub fn input(
             .grow(1.0)
             .on_edit(accessor),
     )
+}
+
+/// A masked, one-line passphrase field led by a key glyph; Return calls `submit`. `wrong` tints
+/// it after a rejected passphrase.
+#[allow(clippy::too_many_arguments)]
+pub fn passphrase_input(
+    key: &'static str,
+    label: &str,
+    edit: &TextEdit,
+    placeholder: &str,
+    wrong: bool,
+    p: Palette,
+    accessor: fn(&mut AppState) -> &mut TextEdit,
+    submit: fn(&mut AppState),
+) -> El {
+    let (border, hover, glyph_fg, ring) = if wrong {
+        (p.danger, p.danger, p.danger, p.danger)
+    } else {
+        (p.border, p.text_faint, p.text_muted, p.accent)
+    };
+    row()
+        .w_full()
+        .h(36.0)
+        .px(11.0)
+        .gap(8.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(p.input_bg)
+        .border(1.0, border)
+        .hover_border(hover)
+        .focus_within_ring(1.5, 0.0, ring)
+        .cursor(Cursor::Text)
+        .child(icon(&glyphs::KEY, 16.0).color(glyph_fg))
+        .child(
+            text_input(edit, font::BODY)
+                .key(key)
+                .label(label.to_owned())
+                .placeholder(placeholder.to_owned(), p.text_faint)
+                .single_line()
+                .secure()
+                .color(p.text)
+                .caret_color(p.accent)
+                .selection_color(p.accent_soft)
+                .no_focus_ring()
+                .grow(1.0)
+                .on_edit(accessor)
+                .on_submit(move |s: &mut AppState, _tx| submit(s)),
+        )
 }
 
 /// A grouped card whose rows are separated by hairlines.

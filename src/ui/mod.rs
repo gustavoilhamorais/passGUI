@@ -3,6 +3,7 @@ pub mod glyphs;
 pub mod icons;
 pub mod kit;
 pub mod list_pane;
+pub mod lock;
 pub mod modals;
 pub mod sidebar;
 pub mod splash;
@@ -35,30 +36,41 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         live.len()
     };
 
-    let main_panes = row()
-        .key("main-panes")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(sidebar::sidebar(s, p))
-        .child(list_pane::list_pane(s, p, &live))
-        .child(detail_pane::detail_pane(s, p));
+    let mut root = col().key("root").w_full().h_full().fill(p.bg);
 
-    let mut root = col()
-        .key("root")
-        .w_full()
-        .h_full()
-        .fill(p.bg)
-        .child(main_panes)
-        .child(status_bar(s, shown, p));
-
-    if let Some(toast) = toast_layer(s, p) {
+    // While locked nothing of the vault is built, so nothing of it reaches the screen or the
+    // accessibility tree. It comes back under the lock screen as that opens.
+    let locked = s.is_locked();
+    if !locked {
+        let main_panes = row()
+            .key("main-panes")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(sidebar::sidebar(s, p))
+            .child(list_pane::list_pane(s, p, &live))
+            .child(detail_pane::detail_pane(s, p));
+        root = root.child(main_panes).child(status_bar(s, shown, p));
+        if let Some(toast) = toast_layer(s, p) {
+            root = root.child(toast);
+        }
+        if let Some(overlay) = modals::modal_overlay(s, p, cx.window_size().1) {
+            root = root.child(overlay);
+        }
+    }
+    let mut splash = splash::splash_layer(s, p);
+    if let Some(mut lock) = lock::lock_layer(s, p) {
+        // The lock screen makes everything outside it inert, so a launch splash over it goes
+        // inside it to stay skippable, and fades out onto the lock screen it matches.
+        if let Some(splash) = splash.take() {
+            lock = lock.child(splash);
+        }
+        root = root.child(lock);
+    }
+    if locked && let Some(toast) = toast_layer(s, p) {
         root = root.child(toast);
     }
-    if let Some(overlay) = modals::modal_overlay(s, p, cx.window_size().1) {
-        root = root.child(overlay);
-    }
-    if let Some(splash) = splash::splash_layer(s, p) {
+    if let Some(splash) = splash {
         root = root.child(splash);
     }
 
@@ -189,8 +201,22 @@ fn status_bar(s: &AppState, shown: usize, p: Palette) -> El {
         .child(right)
 }
 
+/// `AppSpec::poll`: the splash's and the lock screen's timers.
+pub fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
+    let splash = splash::poll(s, t, tx);
+    let lock = lock::poll(s, t, tx);
+    splash || lock
+}
+
 pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.touch();
+    if s.lock.is_some() {
+        // Only leaving works on the lock screen; everything else needs the vault.
+        return match ev.key {
+            Key::Command('w') | Key::Command('q') => close_or_quit(s, ev, tx),
+            _ => false,
+        };
+    }
     match ev.key {
         Key::Escape if s.modal.is_some() => {
             s.modal = None;
@@ -226,18 +252,16 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             s.modal = Some(ModalState::Settings);
             true
         }
-        Key::Command('w') => {
-            if s.config.close_to_tray {
-                tx.close_window();
-            } else {
-                tx.quit();
-            }
-            true
-        }
-        Key::Command('q') => {
-            tx.quit();
-            true
-        }
+        Key::Command('w') | Key::Command('q') => close_or_quit(s, ev, tx),
         _ => false,
     }
+}
+
+fn close_or_quit(s: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if matches!(ev.key, Key::Command('w')) && s.config.close_to_tray {
+        tx.close_window();
+    } else {
+        tx.quit();
+    }
+    true
 }
