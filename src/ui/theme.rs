@@ -1,0 +1,92 @@
+use rune::{Color, oklch, oklcha};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    pub bg: Color,
+    pub sidebar: Color,
+    pub list_bg: Color,
+    pub card: Color,
+    pub card_hover: Color,
+    pub card_selected: Color,
+    pub input_bg: Color,
+    pub border: Color,
+    pub border_subtle: Color,
+    pub text: Color,
+    pub text_secondary: Color,
+    pub text_muted: Color,
+    pub accent: Color,
+    pub accent_hover: Color,
+    pub accent_soft: Color,
+    pub accent_text: Color,
+    pub success: Color,
+    pub success_soft: Color,
+    pub warning: Color,
+    pub warning_soft: Color,
+    pub danger: Color,
+    pub danger_soft: Color,
+    pub modal_backdrop: Color,
+    pub modal_bg: Color,
+    pub status_bar: Color,
+}
+
+impl Palette {
+    pub fn for_dark(dark: bool) -> Self {
+        if dark {
+            Self {
+                bg: oklch(0.155, 0.018, 282.0),
+                sidebar: oklch(0.135, 0.018, 282.0),
+                list_bg: oklch(0.165, 0.016, 282.0),
+                card: oklch(0.205, 0.018, 282.0),
+                card_hover: oklch(0.245, 0.022, 282.0),
+                card_selected: oklcha(0.58, 0.21, 285.0, 0.22),
+                input_bg: oklch(0.185, 0.016, 282.0),
+                border: oklch(0.29, 0.02, 282.0),
+                border_subtle: oklch(0.23, 0.016, 282.0),
+                text: oklch(0.95, 0.008, 282.0),
+                text_secondary: oklch(0.76, 0.015, 282.0),
+                text_muted: oklch(0.58, 0.015, 282.0),
+                accent: oklch(0.62, 0.22, 285.0),
+                accent_hover: oklch(0.68, 0.22, 285.0),
+                accent_soft: oklcha(0.62, 0.22, 285.0, 0.18),
+                accent_text: oklch(0.98, 0.005, 285.0),
+                success: oklch(0.75, 0.16, 162.0),
+                success_soft: oklcha(0.75, 0.16, 162.0, 0.16),
+                warning: oklch(0.78, 0.16, 75.0),
+                warning_soft: oklcha(0.78, 0.16, 75.0, 0.16),
+                danger: oklch(0.65, 0.20, 24.0),
+                danger_soft: oklcha(0.65, 0.20, 24.0, 0.18),
+                modal_backdrop: oklcha(0.08, 0.01, 282.0, 0.68),
+                modal_bg: oklch(0.19, 0.02, 282.0),
+                status_bar: oklch(0.125, 0.016, 282.0),
+            }
+        } else {
+            Self {
+                bg: oklch(0.975, 0.006, 282.0),
+                sidebar: oklch(0.95, 0.010, 282.0),
+                list_bg: oklch(0.965, 0.007, 282.0),
+                card: oklch(0.995, 0.003, 282.0),
+                card_hover: oklch(0.94, 0.012, 282.0),
+                card_selected: oklcha(0.55, 0.22, 285.0, 0.14),
+                input_bg: oklch(0.995, 0.003, 282.0),
+                border: oklch(0.86, 0.014, 282.0),
+                border_subtle: oklch(0.91, 0.010, 282.0),
+                text: oklch(0.18, 0.02, 282.0),
+                text_secondary: oklch(0.40, 0.02, 282.0),
+                text_muted: oklch(0.55, 0.018, 282.0),
+                accent: oklch(0.54, 0.23, 285.0),
+                accent_hover: oklch(0.48, 0.23, 285.0),
+                accent_soft: oklcha(0.54, 0.23, 285.0, 0.12),
+                accent_text: oklch(0.99, 0.004, 285.0),
+                success: oklch(0.55, 0.16, 160.0),
+                success_soft: oklcha(0.55, 0.16, 160.0, 0.12),
+                warning: oklch(0.62, 0.16, 70.0),
+                warning_soft: oklcha(0.62, 0.16, 70.0, 0.14),
+                danger: oklch(0.56, 0.21, 24.0),
+                danger_soft: oklcha(0.56, 0.21, 24.0, 0.12),
+                modal_backdrop: oklcha(0.15, 0.02, 282.0, 0.45),
+                modal_bg: oklch(0.99, 0.004, 282.0),
+                status_bar: oklch(0.935, 0.010, 282.0),
+            }
+        }
+    }
+}
