@@ -1,0 +1,194 @@
+use crate::pass_format::ParsedEntry;
+use crate::vault::{GitStatus, GrepMatch, PassBackend, VaultEntryMeta};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+use zeroize::Zeroizing;
+
+#[derive(Debug)]
+pub enum WorkerRequest {
+    RefreshVault,
+    DecryptEntry {
+        path: String,
+    },
+    QuickCopyPassword {
+        path: String,
+    },
+    SaveEntry {
+        path: String,
+        content: Zeroizing<String>,
+        force: bool,
+    },
+    RenameEntry {
+        old_path: String,
+        new_path: String,
+    },
+    DuplicateEntry {
+        src_path: String,
+        dst_path: String,
+    },
+    DeleteEntry {
+        path: String,
+    },
+    DeepSearch {
+        query: String,
+    },
+    GitPull,
+    GitPush,
+    LockGpgAgent,
+}
+
+#[derive(Debug)]
+pub enum WorkerResponse {
+    VaultRefreshed {
+        entries: Result<Vec<VaultEntryMeta>, String>,
+        git: GitStatus,
+    },
+    EntryDecrypted {
+        path: String,
+        result: Result<ParsedEntry, String>,
+    },
+    QuickCopyReady {
+        path: String,
+        secret: Result<Zeroizing<String>, String>,
+    },
+    EntrySaved {
+        path: String,
+        result: Result<(), String>,
+    },
+    EntryRenamed {
+        old_path: String,
+        new_path: String,
+        result: Result<(), String>,
+    },
+    EntryDuplicated {
+        dst_path: String,
+        result: Result<(), String>,
+    },
+    EntryDeleted {
+        path: String,
+        result: Result<(), String>,
+    },
+    DeepSearchDone {
+        query: String,
+        result: Result<Vec<GrepMatch>, String>,
+    },
+    GitSyncDone {
+        op: &'static str,
+        result: Result<String, String>,
+        git: GitStatus,
+    },
+    GpgLocked {
+        result: Result<(), String>,
+    },
+}
+
+pub struct VaultWorker {
+    tx: Sender<WorkerRequest>,
+    rx: Receiver<WorkerResponse>,
+}
+
+impl VaultWorker {
+    pub fn spawn(backend: PassBackend, wake: impl Fn() + Send + 'static) -> Self {
+        let (req_tx, req_rx) = mpsc::channel::<WorkerRequest>();
+        let (resp_tx, resp_rx) = mpsc::channel::<WorkerResponse>();
+
+        thread::Builder::new()
+            .name("passgui-vault-worker".into())
+            .spawn(move || {
+                while let Ok(req) = req_rx.recv() {
+                    let resp = handle_request(&backend, req);
+                    if resp_tx.send(resp).is_err() {
+                        break;
+                    }
+                    wake();
+                }
+            })
+            .expect("spawn vault worker thread");
+
+        Self {
+            tx: req_tx,
+            rx: resp_rx,
+        }
+    }
+
+    pub fn send(&self, req: WorkerRequest) {
+        let _ = self.tx.send(req);
+    }
+
+    pub fn drain(&self) -> Vec<WorkerResponse> {
+        let mut out = Vec::new();
+        while let Ok(r) = self.rx.try_recv() {
+            out.push(r);
+        }
+        out
+    }
+}
+
+pub fn handle_request(backend: &PassBackend, req: WorkerRequest) -> WorkerResponse {
+    match req {
+        WorkerRequest::RefreshVault => WorkerResponse::VaultRefreshed {
+            entries: backend.list_entries(),
+            git: backend.git_status(),
+        },
+        WorkerRequest::DecryptEntry { path } => {
+            let result = backend.show(&path).map(|raw| ParsedEntry::parse(&raw));
+            WorkerResponse::EntryDecrypted { path, result }
+        }
+        WorkerRequest::QuickCopyPassword { path } => {
+            let secret = backend.show(&path).map(|raw| {
+                let first = raw.lines().next().unwrap_or_default().to_owned();
+                Zeroizing::new(first)
+            });
+            WorkerResponse::QuickCopyReady { path, secret }
+        }
+        WorkerRequest::SaveEntry {
+            path,
+            content,
+            force,
+        } => {
+            let result = backend.insert_multiline(&path, &content, force);
+            WorkerResponse::EntrySaved { path, result }
+        }
+        WorkerRequest::RenameEntry { old_path, new_path } => {
+            let result = backend.move_entry(&old_path, &new_path);
+            WorkerResponse::EntryRenamed {
+                old_path,
+                new_path,
+                result,
+            }
+        }
+        WorkerRequest::DuplicateEntry { src_path, dst_path } => {
+            let result = backend.copy_entry(&src_path, &dst_path);
+            WorkerResponse::EntryDuplicated { dst_path, result }
+        }
+        WorkerRequest::DeleteEntry { path } => {
+            let result = backend.remove_entry(&path);
+            WorkerResponse::EntryDeleted { path, result }
+        }
+        WorkerRequest::DeepSearch { query } => {
+            let result = backend.grep(&query);
+            WorkerResponse::DeepSearchDone { query, result }
+        }
+        WorkerRequest::GitPull => {
+            let result = backend.git_pull();
+            let git = backend.git_status();
+            WorkerResponse::GitSyncDone {
+                op: "pull",
+                result,
+                git,
+            }
+        }
+        WorkerRequest::GitPush => {
+            let result = backend.git_push();
+            let git = backend.git_status();
+            WorkerResponse::GitSyncDone {
+                op: "push",
+                result,
+                git,
+            }
+        }
+        WorkerRequest::LockGpgAgent => WorkerResponse::GpgLocked {
+            result: backend.lock_gpg_agent(),
+        },
+    }
+}
