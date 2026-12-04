@@ -43,7 +43,7 @@ fn status_bar(s: &AppState, p: Palette) -> El {
     let left_text = if let Some(toast) = &s.toast {
         text(&toast.message)
             .key("status-toast")
-            .font(type_::CAPTION)
+            .font(type_::SECTION)
             .color(if toast.is_error { p.danger } else { p.success })
     } else {
         text(format!(
@@ -53,7 +53,7 @@ fn status_bar(s: &AppState, p: Palette) -> El {
             s.store_dir_display
         ))
         .key("status-summary")
-        .font(type_::CAPTION)
+        .font(type_::SECTION)
         .color(p.text_muted)
     };
 
@@ -63,7 +63,7 @@ fn status_bar(s: &AppState, p: Palette) -> El {
             .child(
                 text(format!("Clipboard clears in {rem}s"))
                     .key("clipboard-countdown")
-                    .font(type_::CAPTION)
+                    .font(type_::SECTION)
                     .color(p.warning),
             )
             .child(
@@ -77,7 +77,7 @@ fn status_bar(s: &AppState, p: Palette) -> El {
                     .radius(radius::SM)
                     .fill(p.warning_soft)
                     .on_press_tx(|s: &mut AppState, tx| s.clear_clipboard(tx))
-                    .child(text("Clear").font(type_::CAPTION).color(p.warning)),
+                    .child(text("Clear").font(type_::SECTION).color(p.warning)),
             );
     }
 
@@ -89,7 +89,6 @@ fn status_bar(s: &AppState, p: Palette) -> El {
         .justify_between()
         .center_y()
         .fill(p.status_bar)
-        .border_top(1.0, p.border_subtle)
         .child(left_text)
         .child(right)
 }
@@ -102,7 +101,7 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Command('k') | Key::Command('f') => {
-            tx.focus("search-input");
+            tx.focus("search-input", true);
             true
         }
         Key::Command('n') => {
@@ -111,11 +110,11 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Command('g') => {
-            let gen = GeneratorModal::new(
+            let gm = GeneratorModal::new(
                 s.config.password_defaults.clone(),
                 s.config.passphrase_defaults.clone(),
             );
-            s.modal = Some(ModalState::Generator(gen));
+            s.modal = Some(ModalState::Generator(gm));
             true
         }
         Key::Command('l') => {

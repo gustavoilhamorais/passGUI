@@ -1,5 +1,5 @@
 use crate::app_state::{AppState, GeneratorModal, ModalState};
-use crate::ui::icons::APP_ICON_SVG;
+use crate::ui::icons::app_icon_pixels;
 use crate::ui::theme::Palette;
 use crate::worker::WorkerRequest;
 use rune::tok::{radius, space, type_};
@@ -16,14 +16,14 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         .child(
             el().key("brand-logo")
                 .size(28.0, 28.0)
-                .svg(APP_ICON_SVG),
+                .pixels(app_icon_pixels()),
         )
         .child(
             col()
                 .child(text("passGUI").font(type_::TITLE).color(p.text))
                 .child(
                     text(format!("{} items", s.entries.len()))
-                        .font(type_::CAPTION)
+                        .font(type_::SECTION)
                         .color(p.text_muted),
                 ),
         );
@@ -53,7 +53,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         )
         .child(
             text(s.entries.len().to_string())
-                .font(type_::CAPTION)
+                .font(type_::SECTION)
                 .color(p.text_muted),
         );
 
@@ -87,7 +87,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
             )
             .child(
                 text(folder.count.to_string())
-                    .font(type_::CAPTION)
+                    .font(type_::SECTION)
                     .color(p.text_muted),
             );
         folder_list = folder_list.child(row_el);
@@ -103,7 +103,8 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
             col()
                 .key("git-sync-card")
                 .w_full()
-                .p(space::S2)
+                .px(space::S2)
+                .py(space::S2)
                 .gap(space::S2)
                 .radius(radius::MD)
                 .fill(p.card)
@@ -113,8 +114,8 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
                         .w_full()
                         .justify_between()
                         .center_y()
-                        .child(text("Git Vault").font(type_::CAPTION).color(p.text_muted))
-                        .child(text(status_label).font(type_::CAPTION).color(p.success)),
+                        .child(text("Git Vault").font(type_::SECTION).color(p.text_muted))
+                        .child(text(status_label).font(type_::SECTION).color(p.success)),
                 )
                 .child(
                     row()
@@ -137,11 +138,11 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         .w_full()
         .gap(space::S2)
         .child(sidebar_action_btn("open-generator", "Generator", p, |s| {
-            let gen = GeneratorModal::new(
+            let gm = GeneratorModal::new(
                 s.config.password_defaults.clone(),
                 s.config.passphrase_defaults.clone(),
             );
-            s.modal = Some(ModalState::Generator(gen));
+            s.modal = Some(ModalState::Generator(gm));
         }))
         .child(
             row()
@@ -185,17 +186,17 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         .key("sidebar")
         .w(218.0)
         .h_full()
-        .p(space::S2)
+        .px(space::S2)
+        .py(space::S2)
         .gap(space::S2)
         .fill(p.sidebar)
-        .border_right(1.0, p.border_subtle)
         .child(brand)
         .child(all_items_btn)
         .child(
             text("FOLDERS")
                 .px(space::S3)
                 .pt(space::S2)
-                .font(type_::CAPTION)
+                .font(type_::SECTION)
                 .color(p.text_muted),
         )
         .child(
@@ -203,7 +204,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
                 .key("folder-scroll")
                 .w_full()
                 .grow(1.0)
-                .scroll(ScrollSpec::vertical())
+                .scroll(ScrollSpec::default())
                 .child(folder_list),
         );
 
@@ -252,5 +253,5 @@ fn small_sidebar_btn(
         .hover(p.card_hover)
         .border(1.0, p.border_subtle)
         .on_press(f)
-        .child(text(label).font(type_::CAPTION).color(p.text_secondary))
+        .child(text(label).font(type_::SECTION).color(p.text_secondary))
 }

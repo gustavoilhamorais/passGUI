@@ -2,7 +2,7 @@ use crate::app_state::{AppState, EditorModal, ModalState, RenameModal};
 use crate::generator::{StrengthLevel, assess_strength};
 use crate::pass_format::ParsedEntry;
 use crate::totp::TotpConfig;
-use crate::ui::icons::APP_ICON_SVG;
+use crate::ui::icons::app_icon_pixels;
 use crate::ui::theme::Palette;
 use rune::tok::{radius, space, type_};
 use rune::{El, ScrollSpec, TextEdit, col, el, row, text};
@@ -49,7 +49,7 @@ pub fn detail_pane(s: &AppState, p: Palette) -> El {
                     .role("button")
                     .label("Decrypt Entry")
                     .h(34.0)
-                    .px(space::S4)
+                    .px(16.0)
                     .center()
                     .radius(radius::MD)
                     .fill(p.accent)
@@ -70,7 +70,7 @@ fn empty_hero(s: &AppState, p: Palette) -> El {
         .center()
         .gap(space::S3)
         .fill(p.bg)
-        .child(el().size(64.0, 64.0).svg(APP_ICON_SVG))
+        .child(el().size(64.0, 64.0).pixels(app_icon_pixels()))
         .child(text("passGUI").font(type_::TITLE).color(p.text))
         .child(
             text(format!(
@@ -82,7 +82,7 @@ fn empty_hero(s: &AppState, p: Palette) -> El {
         )
         .child(
             text("Ctrl+K Search  |  Ctrl+G Generator  |  Ctrl+L Lock")
-                .font(type_::CAPTION)
+                .font(type_::SECTION)
                 .color(p.text_muted),
         )
 }
@@ -105,7 +105,6 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
         .justify_between()
         .center_y()
         .pb(space::S3)
-        .border_bottom(1.0, p.border_subtle)
         .child(
             col()
                 .gap(4.0)
@@ -116,7 +115,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                         .child(text(title).key("detail-title").font(type_::TITLE).color(p.text))
                         .child(badge(entry.kind.label(), p.accent_soft, p.accent)),
                 )
-                .child(text(folder).font(type_::CAPTION).color(p.text_muted)),
+                .child(text(folder).font(type_::SECTION).color(p.text_muted)),
         )
         .child(
             row()
@@ -172,12 +171,12 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
             col()
                 .key("raw-card")
                 .w_full()
-                .p(space::S3)
+                .px(space::S3).py(space::S3)
                 .gap(space::S2)
                 .radius(radius::LG)
                 .fill(p.card)
                 .border(1.0, p.border_subtle)
-                .child(text("Raw pass entry").font(type_::CAPTION).color(p.text_muted))
+                .child(text("Raw pass entry").font(type_::SECTION).color(p.text_muted))
                 .child(
                     text(if s.password_revealed {
                         entry.raw.as_str().to_owned()
@@ -206,7 +205,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
             let secret_card = col()
                 .key("secret-card")
                 .w_full()
-                .p(space::S3)
+                .px(space::S3).py(space::S3)
                 .gap(space::S2)
                 .radius(radius::LG)
                 .fill(p.card)
@@ -216,7 +215,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                         .w_full()
                         .justify_between()
                         .center_y()
-                        .child(text("PASSWORD").font(type_::CAPTION).color(p.text_muted))
+                        .child(text("PASSWORD").font(type_::SECTION).color(p.text_muted))
                         .child(badge(
                             &format!("{} ({:.0} bits)", health.level.label(), health.entropy_bits),
                             badge_bg,
@@ -276,7 +275,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                 "Copy",
                 p,
                 move |s, tx| {
-                    tx.copy_text(&u_copy);
+                    tx.copy(&u_copy);
                     s.set_toast("Username copied", false);
                 },
             ));
@@ -296,7 +295,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                     col()
                         .key("totp-card")
                         .w_full()
-                        .p(space::S3)
+                        .px(space::S3).py(space::S3)
                         .gap(space::S2)
                         .radius(radius::LG)
                         .fill(p.card)
@@ -306,7 +305,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                                 .w_full()
                                 .justify_between()
                                 .center_y()
-                                .child(text("2FA / TOTP").font(type_::CAPTION).color(p.text_muted))
+                                .child(text("2FA / TOTP").font(type_::SECTION).color(p.text_muted))
                                 .child(badge(
                                     &format!("{}s left", live.remaining_secs),
                                     p.success_soft,
@@ -345,7 +344,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                 Err(err) => col()
                     .key("totp-card-err")
                     .w_full()
-                    .p(space::S3)
+                    .px(space::S3).py(space::S3)
                     .radius(radius::LG)
                     .fill(p.card)
                     .border(1.0, p.danger)
@@ -365,7 +364,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                 "Copy URL",
                 p,
                 move |s, tx| {
-                    tx.copy_text(&u_copy);
+                    tx.copy(&u_copy);
                     s.set_toast("URL copied", false);
                 },
             ));
@@ -376,12 +375,12 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
             let mut c_col = col()
                 .key("card-details")
                 .w_full()
-                .p(space::S3)
+                .px(space::S3).py(space::S3)
                 .gap(space::S2)
                 .radius(radius::LG)
                 .fill(p.card)
                 .border(1.0, p.border_subtle)
-                .child(text("PAYMENT CARD").font(type_::CAPTION).color(p.text_muted));
+                .child(text("PAYMENT CARD").font(type_::SECTION).color(p.text_muted));
             if let Some(h) = &card.cardholder_name {
                 c_col = c_col.child(kv_line("Cardholder", h, p));
             }
@@ -412,12 +411,12 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
             let mut s_col = col()
                 .key("ssh-details")
                 .w_full()
-                .p(space::S3)
+                .px(space::S3).py(space::S3)
                 .gap(space::S2)
                 .radius(radius::LG)
                 .fill(p.card)
                 .border(1.0, p.border_subtle)
-                .child(text("SSH KEY").font(type_::CAPTION).color(p.text_muted));
+                .child(text("SSH KEY").font(type_::SECTION).color(p.text_muted));
             if let Some(fp) = &ssh.fingerprint {
                 s_col = s_col.child(kv_line("Fingerprint", fp, p));
             }
@@ -432,12 +431,12 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
             let mut f_col = col()
                 .key("custom-fields-card")
                 .w_full()
-                .p(space::S3)
+                .px(space::S3).py(space::S3)
                 .gap(space::S2)
                 .radius(radius::LG)
                 .fill(p.card)
                 .border(1.0, p.border_subtle)
-                .child(text("FIELDS").font(type_::CAPTION).color(p.text_muted));
+                .child(text("FIELDS").font(type_::SECTION).color(p.text_muted));
             for (k, v) in entry.identity.iter().chain(entry.custom_fields.iter()) {
                 f_col = f_col.child(kv_line(k, v, p));
             }
@@ -450,12 +449,12 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                 col()
                     .key("notes-card")
                     .w_full()
-                    .p(space::S3)
+                    .px(space::S3).py(space::S3)
                     .gap(space::S2)
                     .radius(radius::LG)
                     .fill(p.card)
                     .border(1.0, p.border_subtle)
-                    .child(text("NOTES").font(type_::CAPTION).color(p.text_muted))
+                    .child(text("NOTES").font(type_::SECTION).color(p.text_muted))
                     .child(text(&entry.notes).font(type_::BODY).color(p.text)),
             );
         }
@@ -465,7 +464,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
         .key("detail-pane")
         .grow(1.0)
         .h_full()
-        .p(space::S5)
+        .px(20.0).py(20.0)
         .fill(p.bg)
         .child(header)
         .child(
@@ -473,7 +472,7 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                 .key("detail-scroll")
                 .w_full()
                 .grow(1.0)
-                .scroll(ScrollSpec::vertical())
+                .scroll(ScrollSpec::default())
                 .child(body),
         )
 }
@@ -490,12 +489,12 @@ fn field_card(
     col()
         .key(key.to_owned())
         .w_full()
-        .p(space::S3)
+        .px(space::S3).py(space::S3)
         .gap(space::S1)
         .radius(radius::LG)
         .fill(p.card)
         .border(1.0, p.border_subtle)
-        .child(text(label.to_owned()).font(type_::CAPTION).color(p.text_muted))
+        .child(text(label.to_owned()).font(type_::SECTION).color(p.text_muted))
         .child(
             row()
                 .w_full()
@@ -516,7 +515,7 @@ fn field_card(
                         .hover(p.card_hover)
                         .border(1.0, p.border_subtle)
                         .on_press_tx(on_copy)
-                        .child(text(btn_label.to_owned()).font(type_::CAPTION).color(p.text_secondary)),
+                        .child(text(btn_label.to_owned()).font(type_::SECTION).color(p.text_secondary)),
                 ),
         )
 }
@@ -526,7 +525,7 @@ fn kv_line(k: &str, v: &str, p: Palette) -> El {
         .w_full()
         .justify_between()
         .gap(space::S3)
-        .child(text(k.to_owned()).font(type_::CAPTION).color(p.text_muted))
+        .child(text(k.to_owned()).font(type_::SECTION).color(p.text_muted))
         .child(text(v.to_owned()).font(type_::BODY).color(p.text))
 }
 
@@ -535,7 +534,7 @@ fn badge(label: &str, bg: rune::Color, fg: rune::Color) -> El {
         .py(2.0)
         .radius(radius::SM)
         .fill(bg)
-        .child(text(label.to_owned()).font(type_::CAPTION).color(fg))
+        .child(text(label.to_owned()).font(type_::SECTION).color(fg))
 }
 
 fn action_btn(

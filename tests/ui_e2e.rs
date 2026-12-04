@@ -2,9 +2,9 @@
 
 use passgui::app_state::{AppState, GeneratorMode, ModalState};
 use passgui::config::ThemeMode;
-use passgui::ui::{on_key, view};
+use passgui::ui::view;
 use passgui::vault::PassBackend;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Runtime};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
@@ -109,7 +109,7 @@ fn headless_ui_full_e2e_flow() {
     assert!(!rt.state.password_revealed);
 
     // 4. Accessibility tree must NOT leak the plaintext password while masked!
-    let a11y_masked = rt.accessibility_json();
+    let a11y_masked = rt.accessibility_json().to_string();
     assert!(
         !a11y_masked.contains("V4ult!Pass#99"),
         "masked password leaked into accessibility tree!"
@@ -181,11 +181,9 @@ fn headless_ui_full_e2e_flow() {
     assert!(rt.state.modal.is_none());
     assert_eq!(rt.state.entries.len(), 2);
 
-    // 11. Lock vault via keyboard shortcut Ctrl+L -> wipes active entry.
+    // 11. Lock vault via Lock button -> wipes active entry.
     tap(&mut rt, "entry:work/acme-cloud");
     assert!(rt.state.active_entry.is_some());
-    let mut tx = rune::Tx::default();
-    let ev = KeyEvent::new(Key::Command('l'), Mods::default());
-    assert!(on_key(&mut rt.state, &ev, &mut tx));
+    tap(&mut rt, "lock-vault-btn");
     assert!(rt.state.active_entry.is_none());
 }

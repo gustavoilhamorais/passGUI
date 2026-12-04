@@ -21,15 +21,13 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
             text_input(&s.search, type_::BODY)
                 .key("search-input")
                 .label("Search vault")
-                .placeholder("Search vault... (Ctrl+K)")
+                .placeholder("Search vault... (Ctrl+K)", p.text_muted)
                 .color(p.text)
                 .grow(1.0)
                 .on_edit(|s: &mut AppState| &mut s.search)
-                .on_change(|s: &mut AppState| {
+                .on_submit(|s: &mut AppState, _tx| {
                     s.deep_search_active = false;
                     s.rebuild_filter();
-                })
-                .on_submit(|s: &mut AppState| {
                     if let Some(&first_idx) = s.filtered_indices.first()
                         && let Some(entry) = s.entries.get(first_idx)
                     {
@@ -79,7 +77,7 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                 })
                 .child(
                     text(format!("Sort: {}", s.sort_mode.label()))
-                        .font(type_::CAPTION)
+                        .font(type_::SECTION)
                         .color(p.text_secondary),
                 ),
         )
@@ -100,7 +98,7 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                 .hover(p.card_hover)
                 .border(1.0, p.border_subtle)
                 .on_press(|s: &mut AppState| {
-                    let q = s.search.text().trim().to_owned();
+                    let q = s.search.text.trim().to_owned();
                     if q.is_empty() {
                         s.set_toast("Type a query to run pass grep", false);
                     } else {
@@ -109,7 +107,7 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                 })
                 .child(
                     text("Grep")
-                        .font(type_::CAPTION)
+                        .font(type_::SECTION)
                         .color(if s.deep_search_active {
                             p.accent
                         } else {
@@ -142,7 +140,7 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                         .border(1.0, if is_selected { p.accent } else { p.border_subtle })
                         .on_press(move |s: &mut AppState| s.select_entry(path.clone()))
                         .child(text(&m.path).font(type_::LABEL).color(p.text))
-                        .child(text(&m.snippet).font(type_::CAPTION).color(p.text_muted)),
+                        .child(text(&m.snippet).font(type_::SECTION).color(p.text_muted)),
                 );
             }
         }
@@ -209,7 +207,7 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                             } else {
                                 &entry.folder
                             })
-                            .font(type_::CAPTION)
+                            .font(type_::SECTION)
                             .color(p.text_muted),
                         ),
                 )
@@ -230,7 +228,7 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                                 path: copy_path.clone(),
                             });
                         })
-                        .child(text("Copy").font(type_::CAPTION).color(p.text_secondary)),
+                        .child(text("Copy").font(type_::SECTION).color(p.text_secondary)),
                 );
 
             items_col = items_col.child(row_card);
@@ -253,10 +251,10 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
         .key("list-pane")
         .w(310.0)
         .h_full()
-        .p(space::S3)
+        .px(space::S3)
+        .py(space::S3)
         .gap(space::S2)
         .fill(p.list_bg)
-        .border_right(1.0, p.border_subtle)
         .child(search_bar)
         .child(toolbar)
         .child(
@@ -264,7 +262,7 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                 .key("entry-scroll")
                 .w_full()
                 .grow(1.0)
-                .scroll(ScrollSpec::vertical())
+                .scroll(ScrollSpec::default())
                 .child(items_col),
         )
 }
@@ -293,5 +291,5 @@ fn pager_btn(
         .fill(p.accent_soft)
         .hover(p.card_selected)
         .on_press(f)
-        .child(text(label.to_owned()).font(type_::CAPTION).color(p.accent))
+        .child(text(label.to_owned()).font(type_::SECTION).color(p.accent))
 }

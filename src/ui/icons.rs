@@ -1,6 +1,7 @@
-use rune::TrayIcon;
+use rune::{Pixels, TrayIcon};
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 
 pub const APP_ICON_SVG: &str = include_str!("../../assets/icons/passgui.svg");
 pub const TRAY_ICON_SVG: &str = include_str!("../../assets/icons/passgui-tray.svg");
@@ -29,6 +30,16 @@ pub fn rasterize_svg_rgba(svg_str: &str, size: u32) -> Result<Vec<u8>, String> {
         }
     }
     Ok(rgba)
+}
+
+pub fn app_icon_pixels() -> &'static Pixels {
+    static ICON: OnceLock<Pixels> = OnceLock::new();
+    ICON.get_or_init(|| {
+        const SIZE: u32 = 128;
+        let rgba = rasterize_svg_rgba(APP_ICON_SVG, SIZE)
+            .unwrap_or_else(|_| vec![0u8; (SIZE * SIZE * 4) as usize]);
+        Pixels::from_rgba(SIZE, SIZE, rgba)
+    })
 }
 
 pub fn tray_icon(active: bool) -> TrayIcon {

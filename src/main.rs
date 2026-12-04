@@ -9,8 +9,31 @@ use passgui::worker::VaultWorker;
 use rune::{App, AppSpec, Tx};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+
+static STARTUP_BACKEND: OnceLock<PassBackend> = OnceLock::new();
+static WAKE_SLOT: OnceLock<Arc<Mutex<Option<rune::AppHandle<AppState>>>>> = OnceLock::new();
+
+fn init_state() -> AppState {
+    let backend = STARTUP_BACKEND
+        .get()
+        .cloned()
+        .unwrap_or_else(|| PassBackend::from_env(None));
+    let wake_handle = WAKE_SLOT
+        .get_or_init(|| Arc::new(Mutex::new(None)))
+        .clone();
+    let worker = VaultWorker::spawn(backend.clone(), move || {
+        if let Ok(guard) = wake_handle.lock()
+            && let Some(handle) = guard.as_ref()
+        {
+            handle.update(|s, tx| {
+                s.drain_worker(Some(tx));
+            });
+        }
+    });
+    AppState::new(backend, Some(worker))
+}
 
 fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -89,10 +112,10 @@ fn main() {
 
     let headless = is_headless_invocation();
     let backend = PassBackend::from_env(store_override);
-    let backend_for_init = backend.clone();
-
-    let wake_slot: Arc<Mutex<Option<rune::AppHandle<AppState>>>> = Arc::new(Mutex::new(None));
-    let wake_for_worker = wake_slot.clone();
+    let _ = STARTUP_BACKEND.set(backend.clone());
+    let wake_slot = WAKE_SLOT
+        .get_or_init(|| Arc::new(Mutex::new(None)))
+        .clone();
 
     let mut app = App::new(AppSpec::<AppState> {
         scenes: &[
@@ -100,11 +123,11 @@ fn main() {
             ("demo-light", |s| *s = AppState::demo(false)),
             ("generator", |s| {
                 *s = AppState::demo(true);
-                let gen = GeneratorModal::new(
+                let gm = GeneratorModal::new(
                     s.config.password_defaults.clone(),
                     s.config.passphrase_defaults.clone(),
                 );
-                s.modal = Some(ModalState::Generator(gen));
+                s.modal = Some(ModalState::Generator(gm));
             }),
             ("settings", |s| {
                 *s = AppState::demo(true);
@@ -118,24 +141,7 @@ fn main() {
             }),
         ],
         on_key: Some(on_key),
-        ..AppSpec::new(
-            "passGUI",
-            (1080.0, 680.0),
-            move || {
-                let wake_handle = wake_for_worker.clone();
-                let worker = VaultWorker::spawn(backend_for_init.clone(), move || {
-                    if let Ok(guard) = wake_handle.lock()
-                        && let Some(handle) = guard.as_ref()
-                    {
-                        handle.update(|s, tx| {
-                            s.drain_worker(Some(tx));
-                        });
-                    }
-                });
-                AppState::new(backend_for_init.clone(), Some(worker))
-            },
-            view,
-        )
+        ..AppSpec::new("passGUI", (1080.0, 680.0), init_state, view)
     })
     .keep_running()
     .release_gpu_when_closed()

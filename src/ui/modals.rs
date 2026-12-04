@@ -11,7 +11,7 @@ pub fn modal_overlay(s: &AppState, p: Palette) -> Option<El> {
     let modal = s.modal.as_ref()?;
     let card = match modal {
         ModalState::Editor(ed) => editor_modal(ed, p),
-        ModalState::Generator(gen) => generator_modal(gen, p),
+        ModalState::Generator(gm) => generator_modal(gm, p),
         ModalState::ConfirmDelete { path } => confirm_delete_modal(path, p),
         ModalState::Rename(ren) => rename_modal(ren, p),
         ModalState::Settings => settings_modal(s, p),
@@ -24,7 +24,7 @@ pub fn modal_overlay(s: &AppState, p: Palette) -> Option<El> {
             .h_full()
             .center()
             .fill(p.modal_backdrop)
-            .on_escape(|s: &mut AppState| s.modal = None)
+            .on_escape(|s: &mut AppState, _tx| s.modal = None)
             .child(card),
     )
 }
@@ -81,7 +81,7 @@ fn editor_modal(ed: &EditorModal, p: Palette) -> El {
                             .w_full()
                             .justify_between()
                             .center_y()
-                            .child(text("Password").font(type_::CAPTION).color(p.text_muted))
+                            .child(text("Password").font(type_::SECTION).color(p.text_muted))
                             .child(
                                 row()
                                     .key("editor-gen-pw-btn")
@@ -99,7 +99,7 @@ fn editor_modal(ed: &EditorModal, p: Palette) -> El {
                                             e.password = TextEdit::new(pw.as_str());
                                         }
                                     })
-                                    .child(text("Generate").font(type_::CAPTION).color(p.accent)),
+                                    .child(text("Generate").font(type_::SECTION).color(p.accent)),
                             ),
                     )
                     .child(input_box("editor-password", "Password", &ed.password, p, |s| {
@@ -144,7 +144,7 @@ fn editor_modal(ed: &EditorModal, p: Palette) -> El {
     col()
         .key("editor-modal")
         .w(520.0)
-        .p(space::S5)
+        .px(20.0).py(20.0)
         .gap(space::S3)
         .radius(radius::LG)
         .fill(p.modal_bg)
@@ -178,7 +178,7 @@ fn editor_modal(ed: &EditorModal, p: Palette) -> El {
                         })
                         .child(
                             text(if ed.raw_mode { "Structured" } else { "Raw Mode" })
-                                .font(type_::CAPTION)
+                                .font(type_::SECTION)
                                 .color(p.text_secondary),
                         ),
                 ),
@@ -196,7 +196,7 @@ fn editor_modal(ed: &EditorModal, p: Palette) -> El {
                     let Some(ModalState::Editor(e)) = s.modal.as_ref() else {
                         return;
                     };
-                    let path = e.path.text().trim().trim_start_matches('/').to_owned();
+                    let path = e.path.text.trim().trim_start_matches('/').to_owned();
                     if path.is_empty() {
                         s.set_toast("Entry path cannot be empty", true);
                         return;
@@ -212,8 +212,8 @@ fn editor_modal(ed: &EditorModal, p: Palette) -> El {
         )
 }
 
-fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
-    let health = assess_strength(&gen.preview);
+fn generator_modal(gm: &GeneratorModal, p: Palette) -> El {
+    let health = assess_strength(&gm.preview);
     let strength_color = match health.level {
         StrengthLevel::Weak => p.danger,
         StrengthLevel::Fair => p.warning,
@@ -226,7 +226,7 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
         .child(tab_btn(
             "gen-mode-pw",
             "Password",
-            gen.mode == GeneratorMode::Password,
+            gm.mode == GeneratorMode::Password,
             p,
             |s| {
                 if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
@@ -238,7 +238,7 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
         .child(tab_btn(
             "gen-mode-phrase",
             "Passphrase",
-            gen.mode == GeneratorMode::Passphrase,
+            gm.mode == GeneratorMode::Passphrase,
             p,
             |s| {
                 if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
@@ -248,13 +248,13 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
             },
         ));
 
-    let options_block = match gen.mode {
+    let options_block = match gm.mode {
         GeneratorMode::Password => col()
             .w_full()
             .gap(space::S2)
             .child(stepper_row(
                 "Length",
-                gen.pw_opts.length,
+                gm.pw_opts.length,
                 "gen-len-dec",
                 "gen-len-inc",
                 p,
@@ -275,25 +275,25 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
                 row()
                     .w_full()
                     .gap(space::S2)
-                    .child(toggle_chip("gen-upper", "A-Z", gen.pw_opts.uppercase, p, |s| {
+                    .child(toggle_chip("gen-upper", "A-Z", gm.pw_opts.uppercase, p, |s| {
                         if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
                             g.pw_opts.uppercase = !g.pw_opts.uppercase;
                             g.regenerate();
                         }
                     }))
-                    .child(toggle_chip("gen-lower", "a-z", gen.pw_opts.lowercase, p, |s| {
+                    .child(toggle_chip("gen-lower", "a-z", gm.pw_opts.lowercase, p, |s| {
                         if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
                             g.pw_opts.lowercase = !g.pw_opts.lowercase;
                             g.regenerate();
                         }
                     }))
-                    .child(toggle_chip("gen-digits", "0-9", gen.pw_opts.digits, p, |s| {
+                    .child(toggle_chip("gen-digits", "0-9", gm.pw_opts.digits, p, |s| {
                         if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
                             g.pw_opts.digits = !g.pw_opts.digits;
                             g.regenerate();
                         }
                     }))
-                    .child(toggle_chip("gen-symbols", "!@#", gen.pw_opts.symbols, p, |s| {
+                    .child(toggle_chip("gen-symbols", "!@#", gm.pw_opts.symbols, p, |s| {
                         if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
                             g.pw_opts.symbols = !g.pw_opts.symbols;
                             g.regenerate();
@@ -305,7 +305,7 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
             .gap(space::S2)
             .child(stepper_row(
                 "Words",
-                gen.phrase_opts.words,
+                gm.phrase_opts.words,
                 "gen-words-dec",
                 "gen-words-inc",
                 p,
@@ -329,7 +329,7 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
                     .child(toggle_chip(
                         "gen-cap",
                         "Capitalize",
-                        gen.phrase_opts.capitalize,
+                        gm.phrase_opts.capitalize,
                         p,
                         |s| {
                             if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
@@ -341,7 +341,7 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
                     .child(toggle_chip(
                         "gen-num",
                         "Include Number",
-                        gen.phrase_opts.include_number,
+                        gm.phrase_opts.include_number,
                         p,
                         |s| {
                             if let Some(ModalState::Generator(g)) = s.modal.as_mut() {
@@ -353,12 +353,12 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
             ),
     };
 
-    let preview_copy = gen.preview.as_str().to_owned();
+    let preview_copy = gm.preview.as_str().to_owned();
 
     col()
         .key("generator-modal")
         .w(480.0)
-        .p(space::S5)
+        .px(20.0).py(20.0)
         .gap(space::S3)
         .radius(radius::LG)
         .fill(p.modal_bg)
@@ -368,13 +368,13 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
         .child(
             col()
                 .w_full()
-                .p(space::S3)
+                .px(space::S3).py(space::S3)
                 .gap(space::S2)
                 .radius(radius::MD)
                 .fill(p.input_bg)
                 .border(1.0, p.border)
                 .child(
-                    text(gen.preview.as_str())
+                    text(gm.preview.as_str())
                         .key("gen-preview-text")
                         .font(type_::TITLE)
                         .color(p.text),
@@ -385,7 +385,7 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
                         health.level.label(),
                         health.entropy_bits
                     ))
-                    .font(type_::CAPTION)
+                    .font(type_::SECTION)
                     .color(strength_color),
                 ),
         )
@@ -411,7 +411,7 @@ fn generator_modal(gen: &GeneratorModal, p: Palette) -> El {
                                 .role("button")
                                 .label("Copy Generated Password")
                                 .h(32.0)
-                                .px(space::S4)
+                                .px(16.0)
                                 .center()
                                 .radius(radius::MD)
                                 .fill(p.accent)
@@ -430,7 +430,7 @@ fn confirm_delete_modal(path: &str, p: Palette) -> El {
     col()
         .key("confirm-delete-modal")
         .w(420.0)
-        .p(space::S5)
+        .px(20.0).py(20.0)
         .gap(space::S3)
         .radius(radius::LG)
         .fill(p.modal_bg)
@@ -457,7 +457,7 @@ fn confirm_delete_modal(path: &str, p: Palette) -> El {
                         .role("button")
                         .label("Confirm Delete")
                         .h(32.0)
-                        .px(space::S4)
+                        .px(16.0)
                         .center()
                         .radius(radius::MD)
                         .fill(p.danger)
@@ -480,7 +480,7 @@ fn rename_modal(ren: &RenameModal, p: Palette) -> El {
     col()
         .key("rename-modal")
         .w(440.0)
-        .p(space::S5)
+        .px(20.0).py(20.0)
         .gap(space::S3)
         .radius(radius::LG)
         .fill(p.modal_bg)
@@ -488,7 +488,7 @@ fn rename_modal(ren: &RenameModal, p: Palette) -> El {
         .child(text(title).font(type_::TITLE).color(p.text))
         .child(
             text(format!("Source: {}", ren.old_path))
-                .font(type_::CAPTION)
+                .font(type_::SECTION)
                 .color(p.text_muted),
         )
         .child(labeled_input(
@@ -514,7 +514,7 @@ fn rename_modal(ren: &RenameModal, p: Palette) -> El {
                         return;
                     };
                     let old_path = r.old_path.clone();
-                    let new_path = r.new_path.text().trim().trim_start_matches('/').to_owned();
+                    let new_path = r.new_path.text.trim().trim_start_matches('/').to_owned();
                     let dup = r.duplicate;
                     if new_path.is_empty() {
                         s.set_toast("Destination path cannot be empty", true);
@@ -547,7 +547,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
     col()
         .key("settings-modal")
         .w(480.0)
-        .p(space::S5)
+        .px(20.0).py(20.0)
         .gap(space::S3)
         .radius(radius::LG)
         .fill(p.modal_bg)
@@ -556,12 +556,12 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
         .child(
             col()
                 .w_full()
-                .p(space::S3)
+                .px(space::S3).py(space::S3)
                 .gap(4.0)
                 .radius(radius::MD)
                 .fill(p.card)
                 .border(1.0, p.border_subtle)
-                .child(text("VAULT").font(type_::CAPTION).color(p.text_muted))
+                .child(text("VAULT").font(type_::SECTION).color(p.text_muted))
                 .child(
                     text(format!("{} ({} entries)", s.store_dir_display, s.entries.len()))
                         .font(type_::BODY)
@@ -649,7 +649,7 @@ fn labeled_input(
     col()
         .w_full()
         .gap(4.0)
-        .child(text(label.to_owned()).font(type_::CAPTION).color(p.text_muted))
+        .child(text(label.to_owned()).font(type_::SECTION).color(p.text_muted))
         .child(input_box(key, label, edit, p, accessor))
 }
 
@@ -773,7 +773,7 @@ fn toggle_chip(
         .on_press(f)
         .child(
             text(label)
-                .font(type_::CAPTION)
+                .font(type_::SECTION)
                 .color(if active { p.accent } else { p.text_muted }),
         )
 }
@@ -789,7 +789,7 @@ fn primary_btn(
         .role("button")
         .label(label)
         .h(32.0)
-        .px(space::S4)
+        .px(16.0)
         .center()
         .radius(radius::MD)
         .fill(p.accent)

@@ -76,22 +76,22 @@ impl EditorModal {
 
     pub fn build_content(&self) -> Zeroizing<String> {
         if self.raw_mode {
-            let mut body = self.raw_body.text().to_owned();
+            let mut body = self.raw_body.text.clone();
             if !body.ends_with('\n') {
                 body.push('\n');
             }
             return Zeroizing::new(body);
         }
-        let mut lines = vec![self.password.text().to_owned()];
-        let user = self.username.text().trim();
+        let mut lines = vec![self.password.text.clone()];
+        let user = self.username.text.trim();
         if !user.is_empty() {
             lines.push(format!("login: {user}"));
         }
-        let url = self.url.text().trim();
+        let url = self.url.text.trim();
         if !url.is_empty() {
             lines.push(format!("url: {url}"));
         }
-        let totp = self.totp.text().trim();
+        let totp = self.totp.text.trim();
         if !totp.is_empty() {
             if totp.starts_with("otpauth://") {
                 lines.push(totp.to_owned());
@@ -99,7 +99,7 @@ impl EditorModal {
                 lines.push(format!("totp: {totp}"));
             }
         }
-        let notes = self.notes.text().trim_end_matches('\n');
+        let notes = self.notes.text.trim_end_matches('\n');
         if !notes.trim().is_empty() {
             lines.push("notes:".to_owned());
             lines.push(notes.to_owned());
@@ -318,7 +318,7 @@ impl AppState {
         self.filtered_indices = filter_and_sort_entries(
             &self.entries,
             self.selected_folder.as_deref(),
-            self.search.text(),
+            &self.search.text,
             self.sort_mode,
         );
         if self.list_scroll_start >= self.filtered_indices.len() {
@@ -479,27 +479,21 @@ impl AppState {
     pub fn copy_secret_text(&mut self, tx: &mut Tx, secret: &str, toast_msg: &str) {
         self.touch();
         let secs = self.config.clipboard_clear_secs;
-        let ttl = if secs > 0 {
-            Some(Duration::from_secs(secs))
-        } else {
-            None
-        };
-        let handle = tx.copy_secret(secret, ttl);
         if secs > 0 {
+            let handle = tx.copy_secret(secret, Duration::from_secs(secs));
             self.clipboard_secret = Some((handle, Instant::now(), secs));
             self.set_toast(format!("{toast_msg} (clears in {secs}s)"), false);
         } else {
+            tx.copy(secret);
             self.clipboard_secret = None;
             self.set_toast(toast_msg.to_owned(), false);
         }
     }
 
     pub fn clear_clipboard(&mut self, tx: &mut Tx) {
-        if let Some((handle, _, _)) = self.clipboard_secret.take() {
-            tx.clear_secret(&handle);
-        } else {
-            tx.copy_text("");
-        }
+        self.clipboard_secret = None;
+        tx.clear_secret_clipboard();
+        tx.copy("");
         self.set_toast("Clipboard cleared", false);
     }
 
@@ -508,10 +502,9 @@ impl AppState {
         self.password_revealed = false;
         self.show_raw = false;
         self.decrypting = false;
-        if let Some(tx) = tx
-            && let Some((handle, _, _)) = self.clipboard_secret.take()
-        {
-            tx.clear_secret(&handle);
+        self.clipboard_secret = None;
+        if let Some(tx) = tx {
+            tx.clear_secret_clipboard();
         }
         self.request(WorkerRequest::LockGpgAgent);
     }

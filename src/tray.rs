@@ -50,7 +50,7 @@ pub fn start_tray(app_handle: AppHandle<AppState>, recent: &[String], has_git: b
                 app_handle.open();
                 app_handle.update(|s, tx| {
                     s.modal = None;
-                    tx.focus("search-input");
+                    tx.focus("search-input", true);
                 });
             }
             "generate" => {
