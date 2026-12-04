@@ -1,5 +1,187 @@
 #![forbid(unsafe_code)]
 
+use passgui::app_state::{AppState, EditorModal, GeneratorModal, ModalState};
+use passgui::tray::start_tray;
+use passgui::ui::icons::export_hicolor_icons;
+use passgui::ui::{on_key, view};
+use passgui::vault::PassBackend;
+use passgui::worker::VaultWorker;
+use rune::{App, AppSpec, Tx};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut background = false;
+    let mut store: Option<PathBuf> = None;
+    let mut export_icons: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--background" | "--minimized" => background = true,
+            "--store" => {
+                if let Some(v) = args.get(i + 1) {
+                    store = Some(PathBuf::from(v));
+                    i += 1;
+                }
+            }
+            "--export-icons" => {
+                if let Some(v) = args.get(i + 1) {
+                    export_icons = Some(PathBuf::from(v));
+                    i += 1;
+                }
+            }
+            "--help" | "-h" => {
+                println!(
+                    "passGUI — Ultra-lightweight native GUI for pass CLI\n\n\
+                     USAGE:\n  passgui [OPTIONS]\n\n\
+                     OPTIONS:\n  --background, --minimized   Start minimized to topbar tray\n  \
+                     --store <PATH>              Override PASSWORD_STORE_DIR\n  \
+                     --export-icons <DIR>        Export PNG/SVG hicolor icons for packaging\n  \
+                     -h, --help                  Show this help message"
+                );
+                std::process::exit(0);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (background, store, export_icons)
+}
+
+fn is_headless_invocation() -> bool {
+    std::env::args().any(|a| {
+        matches!(
+            a.as_str(),
+            "--snap"
+                | "--tree"
+                | "--script"
+                | "--list-scenes"
+                | "--list-windows"
+                | "--trace"
+                | "--strip"
+                | "--video"
+                | "--html"
+                | "--desktop"
+        )
+    })
+}
+
+fn on_close(s: &mut AppState, tx: &mut Tx) {
+    if s.config.lock_on_close {
+        s.lock_vault(Some(tx));
+    }
+}
+
 fn main() {
-    println!("passGUI");
+    let (start_background, store_override, export_icons_dir) = parse_cli();
+
+    if let Some(dir) = export_icons_dir {
+        if let Err(err) = export_hicolor_icons(&dir) {
+            eprintln!("passgui: failed to export icons: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let headless = is_headless_invocation();
+    let backend = PassBackend::from_env(store_override);
+    let backend_for_init = backend.clone();
+
+    let wake_slot: Arc<Mutex<Option<rune::AppHandle<AppState>>>> = Arc::new(Mutex::new(None));
+    let wake_for_worker = wake_slot.clone();
+
+    let mut app = App::new(AppSpec::<AppState> {
+        scenes: &[
+            ("demo-dark", |s| *s = AppState::demo(true)),
+            ("demo-light", |s| *s = AppState::demo(false)),
+            ("generator", |s| {
+                *s = AppState::demo(true);
+                let gen = GeneratorModal::new(
+                    s.config.password_defaults.clone(),
+                    s.config.passphrase_defaults.clone(),
+                );
+                s.modal = Some(ModalState::Generator(gen));
+            }),
+            ("settings", |s| {
+                *s = AppState::demo(true);
+                s.modal = Some(ModalState::Settings);
+            }),
+            ("editor", |s| {
+                *s = AppState::demo(true);
+                s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_entry(Some(
+                    "work",
+                )))));
+            }),
+        ],
+        on_key: Some(on_key),
+        ..AppSpec::new(
+            "passGUI",
+            (1080.0, 680.0),
+            move || {
+                let wake_handle = wake_for_worker.clone();
+                let worker = VaultWorker::spawn(backend_for_init.clone(), move || {
+                    if let Ok(guard) = wake_handle.lock()
+                        && let Some(handle) = guard.as_ref()
+                    {
+                        handle.update(|s, tx| {
+                            s.drain_worker(Some(tx));
+                        });
+                    }
+                });
+                AppState::new(backend_for_init.clone(), Some(worker))
+            },
+            view,
+        )
+    })
+    .keep_running()
+    .release_gpu_when_closed()
+    .on_close(on_close);
+
+    if start_background && !headless {
+        app = app.windowless();
+    }
+
+    let handle = app.handle();
+    if let Ok(mut guard) = wake_slot.lock() {
+        *guard = Some(handle.clone());
+    }
+
+    // Low-power 1s timer thread that only triggers a UI update when TOTP / clipboard / auto-lock needs it.
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    if !headless {
+        let stop_timer = stop_flag.clone();
+        let timer_handle = handle.clone();
+        std::thread::Builder::new()
+            .name("passgui-tick".into())
+            .spawn(move || {
+                while !stop_timer.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_secs(1));
+                    if stop_timer.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    timer_handle.update(|s, tx| {
+                        let _ = s.drain_worker(Some(tx));
+                        if s.needs_periodic_tick() {
+                            s.tick(tx);
+                        }
+                    });
+                }
+            })
+            .ok();
+    }
+
+    let _tray = if !headless {
+        let initial_cfg = passgui::config::AppConfig::load();
+        let has_git = backend.git_status().is_repo;
+        start_tray(handle.clone(), &initial_cfg.recent_entries, has_git)
+    } else {
+        None
+    };
+
+    app.run();
+    stop_flag.store(true, Ordering::Relaxed);
 }
