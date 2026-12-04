@@ -99,7 +99,15 @@ fn headless_ui_full_e2e_flow() {
     // 1. Vault loaded with 2 entries.
     assert_eq!(rt.state.entries.len(), 2);
 
-    // 2. Filter by folder "work".
+    // 2. Live search-as-you-type filters immediately without pressing Enter.
+    rt.state.search = rune::TextEdit::new("mail");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("entry:personal/example-mail").is_some());
+    assert!(rt.find("entry:work/acme-cloud").is_none());
+    rt.state.search = rune::TextEdit::new("");
+    rt.frame(1.0 / 60.0);
+
+    // 3. Filter by folder "work".
     tap(&mut rt, "folder:work");
     assert_eq!(rt.state.filtered_indices.len(), 1);
 

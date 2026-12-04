@@ -1,5 +1,6 @@
 use crate::app_state::{AppState, EditorModal, ModalState};
 use crate::ui::theme::Palette;
+use crate::vault::filter_and_sort_entries;
 use crate::worker::WorkerRequest;
 use rune::tok::{radius, space, type_};
 use rune::{El, ScrollSpec, col, el, row, text, text_input};
@@ -144,20 +145,27 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                 );
             }
         }
-    } else if s.filtered_indices.is_empty() {
-        items_col = items_col.child(empty_list_msg("No entries match your filter.", p));
     } else {
-        let total = s.filtered_indices.len();
-        let start = s.list_scroll_start.min(total.saturating_sub(1));
-        let end = (start + WINDOW_ROWS).min(total);
+        let live_indices = filter_and_sort_entries(
+            &s.entries,
+            s.selected_folder.as_deref(),
+            &s.search.text,
+            s.sort_mode,
+        );
+        if live_indices.is_empty() {
+            items_col = items_col.child(empty_list_msg("No entries match your filter.", p));
+        } else {
+            let total = live_indices.len();
+            let start = s.list_scroll_start.min(total.saturating_sub(1));
+            let end = (start + WINDOW_ROWS).min(total);
 
-        if start > 0 {
-            items_col = items_col.child(pager_btn("page-prev", "Show previous entries", p, |s| {
-                s.list_scroll_start = s.list_scroll_start.saturating_sub(WINDOW_ROWS);
-            }));
-        }
+            if start > 0 {
+                items_col = items_col.child(pager_btn("page-prev", "Show previous entries", p, |s| {
+                    s.list_scroll_start = s.list_scroll_start.saturating_sub(WINDOW_ROWS);
+                }));
+            }
 
-        for &entry_idx in &s.filtered_indices[start..end] {
+            for &entry_idx in &live_indices[start..end] {
             let entry = &s.entries[entry_idx];
             let is_selected = s.selected_path.as_deref() == Some(entry.path.as_str());
             let select_path = entry.path.clone();
@@ -234,16 +242,17 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
             items_col = items_col.child(row_card);
         }
 
-        if end < total {
-            let remaining = total - end;
-            items_col = items_col.child(pager_btn(
-                "page-next",
-                &format!("Show next ({remaining} more)"),
-                p,
-                move |s| {
-                    s.list_scroll_start = (s.list_scroll_start + WINDOW_ROWS).min(total.saturating_sub(1));
-                },
-            ));
+            if end < total {
+                let remaining = total - end;
+                items_col = items_col.child(pager_btn(
+                    "page-next",
+                    &format!("Show next ({remaining} more)"),
+                    p,
+                    move |s| {
+                        s.list_scroll_start = (s.list_scroll_start + WINDOW_ROWS).min(total.saturating_sub(1));
+                    },
+                ));
+            }
         }
     }
 
