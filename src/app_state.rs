@@ -149,7 +149,7 @@ pub enum ModalState {
     Editor(Box<EditorModal>),
     Generator(GeneratorModal),
     ConfirmDelete { path: String },
-    Rename(RenameModal),
+    Rename(Box<RenameModal>),
     Settings,
 }
 
@@ -221,8 +221,10 @@ impl AppState {
 
     /// Synthetic demo vault for deterministic headless visual snapshots (zero real user data).
     pub fn demo(dark: bool) -> Self {
-        let mut config = AppConfig::default();
-        config.theme = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+        let config = AppConfig {
+            theme: if dark { ThemeMode::Dark } else { ThemeMode::Light },
+            ..Default::default()
+        };
         let entries = vec![
             VaultEntryMeta {
                 path: "work/acme-cloud".into(),
@@ -367,7 +369,7 @@ impl AppState {
                     self.decrypting = false;
                     match result {
                         Ok(parsed) => {
-                            self.active_entry = Some(parsed);
+                            self.active_entry = Some(*parsed);
                             self.password_revealed = false;
                             self.show_raw = false;
                             self.config.record_recent(&path);

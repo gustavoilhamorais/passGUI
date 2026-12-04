@@ -125,18 +125,18 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
                     s.modal = Some(ModalState::Editor(Box::new(modal)));
                 }))
                 .child(action_btn("rename-entry-btn", "Move", p, move |s| {
-                    s.modal = Some(ModalState::Rename(RenameModal {
+                    s.modal = Some(ModalState::Rename(Box::new(RenameModal {
                         old_path: path_for_rename.clone(),
                         new_path: TextEdit::new(&path_for_rename),
                         duplicate: false,
-                    }));
+                    })));
                 }))
                 .child(action_btn("dup-entry-btn", "Duplicate", p, move |s| {
-                    s.modal = Some(ModalState::Rename(RenameModal {
+                    s.modal = Some(ModalState::Rename(Box::new(RenameModal {
                         old_path: path_for_dup.clone(),
-                        new_path: TextEdit::new(&format!("{path_for_dup}-copy")),
+                        new_path: TextEdit::new(format!("{path_for_dup}-copy")),
                         duplicate: true,
-                    }));
+                    })));
                 }))
                 .child(action_btn(
                     "toggle-raw-btn",

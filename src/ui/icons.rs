@@ -21,7 +21,7 @@ pub fn rasterize_svg_rgba(svg_str: &str, size: u32) -> Result<Vec<u8>, String> {
 
     // tiny-skia stores premultiplied RGBA; convert to straight RGBA for TrayIcon.
     let mut rgba = pixmap.take();
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let a = px[3] as u16;
         if a > 0 && a < 255 {
             px[0] = ((px[0] as u16 * 255) / a).min(255) as u8;

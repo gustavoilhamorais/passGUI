@@ -184,7 +184,7 @@ pub fn assess_strength(password: &str) -> PasswordHealth {
     let has_upper = password.bytes().any(|b| b.is_ascii_uppercase());
     let has_digit = password.bytes().any(|b| b.is_ascii_digit());
     let has_symbol = password.bytes().any(|b| b.is_ascii_punctuation() || b == b' ');
-    let has_unicode = password.chars().any(|c| !c.is_ascii());
+    let has_unicode = !password.is_ascii();
 
     let mut alphabet: f32 = 0.0;
     if has_lower {

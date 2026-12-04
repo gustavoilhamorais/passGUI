@@ -119,7 +119,7 @@ impl PassBackend {
         }
         let mut out = Vec::new();
         walk_store(&self.store_dir, &self.store_dir, &mut out)?;
-        out.sort_by(|a, b| a.path.to_ascii_lowercase().cmp(&b.path.to_ascii_lowercase()));
+        out.sort_by_key(|a| a.path.to_ascii_lowercase());
         Ok(out)
     }
 

@@ -45,7 +45,7 @@ pub enum WorkerResponse {
     },
     EntryDecrypted {
         path: String,
-        result: Result<ParsedEntry, String>,
+        result: Result<Box<ParsedEntry>, String>,
     },
     QuickCopyReady {
         path: String,
@@ -131,7 +131,7 @@ pub fn handle_request(backend: &PassBackend, req: WorkerRequest) -> WorkerRespon
             git: backend.git_status(),
         },
         WorkerRequest::DecryptEntry { path } => {
-            let result = backend.show(&path).map(|raw| ParsedEntry::parse(&raw));
+            let result = backend.show(&path).map(|raw| Box::new(ParsedEntry::parse(&raw)));
             WorkerResponse::EntryDecrypted { path, result }
         }
         WorkerRequest::QuickCopyPassword { path } => {
