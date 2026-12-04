@@ -7,9 +7,13 @@ use crate::ui::glyphs;
 use crate::ui::kit::{self, RADIUS, RADIUS_LG, RADIUS_SM, RADIUS_XL, Tone};
 use crate::ui::theme::{Palette, font};
 use crate::worker::WorkerRequest;
-use rune::{Color, Cursor, El, Icon, TextEdit, col, el, icon, row, text, text_input};
+use rune::{Color, Cursor, El, Icon, ScrollSpec, TextEdit, col, el, icon, row, text, text_input};
 
-pub fn modal_overlay(s: &AppState, p: Palette) -> Option<El> {
+/// Clear space kept above and below a modal card in a short window.
+const MODAL_MARGIN: f32 = 24.0;
+
+/// `window_h` caps the card's height; a card taller than the window scrolls its body.
+pub fn modal_overlay(s: &AppState, p: Palette, window_h: f32) -> Option<El> {
     let modal = s.modal.as_ref()?;
     let card = match modal {
         ModalState::Editor(ed) => editor_modal(ed, p),
@@ -26,8 +30,7 @@ pub fn modal_overlay(s: &AppState, p: Palette) -> Option<El> {
             .h_full()
             .center()
             .fill(p.modal_backdrop)
-            .on_escape(|s: &mut AppState, _tx| s.modal = None)
-            .child(card),
+            .child(card.max_h((window_h - 2.0 * MODAL_MARGIN).max(160.0))),
     )
 }
 
@@ -87,6 +90,10 @@ fn shell(
         .key(key)
         .role("dialog")
         .label(title.to_owned())
+        // Everything outside the card is inert while it is up: presses on the backdrop (or
+        // anywhere the card doesn't handle) never reach the panes behind it. Escape closes it;
+        // an outside press doesn't, so a half-filled form isn't lost to a stray click.
+        .modal(false, |s: &mut AppState| s.modal = None)
         .w(width)
         .radius(RADIUS_XL)
         .fill(p.modal_bg)
@@ -94,7 +101,18 @@ fn shell(
         .shadow(24.0, 64.0, p.shadow)
         .shadow(2.0, 6.0, p.shadow.alpha(0.3))
         .child(header)
-        .child(col().w_full().px(20.0).pb(18.0).gap(14.0).child(body))
+        // Shrinks (and scrolls) only when the card hits its height cap in a short window.
+        .child(
+            col()
+                .w_full()
+                .min_h(0.0)
+                .shrink()
+                .scroll(ScrollSpec::default())
+                .px(20.0)
+                .pb(18.0)
+                .gap(14.0)
+                .child(body),
+        )
         .child(
             row()
                 .w_full()

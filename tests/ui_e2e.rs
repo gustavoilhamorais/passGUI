@@ -84,6 +84,87 @@ fn tap(rt: &mut Runtime<AppState>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
+fn tap_at(rt: &mut Runtime<AppState>, x: f32, y: f32) {
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+fn demo_runtime() -> Runtime<AppState> {
+    demo_runtime_with(AppState::demo(true))
+}
+
+fn demo_runtime_with(state: AppState) -> Runtime<AppState> {
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(state, view, (1080.0, 680.0), env);
+    rt.frame(0.0);
+    rt
+}
+
+/// While a modal is open, presses on its card or on the dimmed backdrop must never reach the
+/// panes drawn behind it.
+#[test]
+fn modal_blocks_pointer_input_to_the_ui_behind_it() {
+    let mut rt = demo_runtime();
+    tap(&mut rt, "open-settings-btn");
+    assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+
+    // Backdrop: the sidebar's "work" folder sits beside the card, under the scrim.
+    tap(&mut rt, "folder:work");
+    assert_eq!(
+        rt.state.selected_folder, None,
+        "backdrop press reached the sidebar"
+    );
+    assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+
+    // Card: a press in the card's left padding, level with a list row drawn under the card.
+    let (card, _) = rt.presented("settings-modal").expect("settings card drawn");
+    let x = card[0] + 6.0;
+    let row_y = ["entry:personal/example-mail", "entry:work/ci-deploy-key"]
+        .iter()
+        .filter_map(|k| rt.find(k))
+        .map(|(_, y)| y)
+        .find(|y| *y > card[1] + 8.0 && *y < card[1] + card[3] - 8.0)
+        .expect("a list row lies under the settings card");
+    let selected = rt.state.selected_path.clone();
+    tap_at(&mut rt, x, row_y);
+    assert_eq!(
+        rt.state.selected_path, selected,
+        "card press reached the list row behind it"
+    );
+    assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+}
+
+/// In a window too short for the whole Settings card, the card still fits on screen (its body
+/// scrolls) so the close and Done buttons stay reachable.
+#[test]
+fn settings_modal_fits_a_short_window() {
+    const WIN_H: f32 = 480.0;
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(AppState::demo(true), view, (900.0, WIN_H), env);
+    rt.frame(0.0);
+    tap(&mut rt, "open-settings-btn");
+    rt.frame(1.0);
+
+    let (card, _) = rt.presented("settings-modal").expect("settings card drawn");
+    assert!(
+        card[1] >= 0.0 && card[1] + card[3] <= WIN_H,
+        "settings card {card:?} overflows a {WIN_H}pt window"
+    );
+    for key in ["settings-modal-x", "settings-close-btn"] {
+        let (_, y) = rt.find(key).expect("button drawn");
+        assert!(y > 0.0 && y < WIN_H, "{key} is off screen at y={y}");
+    }
+    tap(&mut rt, "settings-close-btn");
+    assert!(rt.state.modal.is_none());
+}
+
 #[test]
 fn headless_ui_full_e2e_flow() {
     let (_tmp, backend) = create_test_backend();

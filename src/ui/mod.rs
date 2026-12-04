@@ -54,7 +54,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(toast) = toast_layer(s, p) {
         root = root.child(toast);
     }
-    if let Some(overlay) = modals::modal_overlay(s, p) {
+    if let Some(overlay) = modals::modal_overlay(s, p, cx.window_size().1) {
         root = root.child(overlay);
     }
 
