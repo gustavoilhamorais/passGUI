@@ -20,9 +20,7 @@ fn init_state() -> AppState {
         .get()
         .cloned()
         .unwrap_or_else(|| PassBackend::from_env(None));
-    let wake_handle = WAKE_SLOT
-        .get_or_init(|| Arc::new(Mutex::new(None)))
-        .clone();
+    let wake_handle = WAKE_SLOT.get_or_init(|| Arc::new(Mutex::new(None))).clone();
     let worker = VaultWorker::spawn(backend.clone(), move || {
         if let Ok(guard) = wake_handle.lock()
             && let Some(handle) = guard.as_ref()
@@ -110,17 +108,33 @@ fn main() {
         return;
     }
 
+    // Match the `.desktop` file name so the compositor shows passGUI's icon for its windows.
+    rune::set_app_id("passgui");
+
     let headless = is_headless_invocation();
     let backend = PassBackend::from_env(store_override);
     let _ = STARTUP_BACKEND.set(backend.clone());
-    let wake_slot = WAKE_SLOT
-        .get_or_init(|| Arc::new(Mutex::new(None)))
-        .clone();
+    let wake_slot = WAKE_SLOT.get_or_init(|| Arc::new(Mutex::new(None))).clone();
 
     let mut app = App::new(AppSpec::<AppState> {
         scenes: &[
             ("demo-dark", |s| *s = AppState::demo(true)),
             ("demo-light", |s| *s = AppState::demo(false)),
+            ("empty", |s| {
+                *s = AppState::demo(true);
+                s.selected_path = None;
+                s.active_entry = None;
+            }),
+            ("locked", |s| {
+                *s = AppState::demo(true);
+                s.active_entry = None;
+            }),
+            ("delete", |s| {
+                *s = AppState::demo(true);
+                s.modal = Some(ModalState::ConfirmDelete {
+                    path: "work/acme-cloud".into(),
+                });
+            }),
             ("generator", |s| {
                 *s = AppState::demo(true);
                 let gm = GeneratorModal::new(
@@ -141,7 +155,7 @@ fn main() {
             }),
         ],
         on_key: Some(on_key),
-        ..AppSpec::new("passGUI", (1080.0, 680.0), init_state, view)
+        ..AppSpec::new("passGUI", (1160.0, 720.0), init_state, view)
     })
     .keep_running()
     .release_gpu_when_closed()

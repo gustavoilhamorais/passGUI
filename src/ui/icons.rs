@@ -12,8 +12,8 @@ pub fn rasterize_svg_rgba(svg_str: &str, size: u32) -> Result<Vec<u8>, String> {
     let opt = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_str(svg_str, &opt)
         .map_err(|e| format!("failed to parse SVG: {e}"))?;
-    let mut pixmap = tiny_skia::Pixmap::new(size, size)
-        .ok_or_else(|| format!("invalid icon size {size}"))?;
+    let mut pixmap =
+        tiny_skia::Pixmap::new(size, size).ok_or_else(|| format!("invalid icon size {size}"))?;
     let sx = size as f32 / tree.size().width();
     let sy = size as f32 / tree.size().height();
     let transform = tiny_skia::Transform::from_scale(sx, sy);
@@ -32,11 +32,13 @@ pub fn rasterize_svg_rgba(svg_str: &str, size: u32) -> Result<Vec<u8>, String> {
     Ok(rgba)
 }
 
-pub fn app_icon_pixels() -> &'static Pixels {
+/// The full-bleed brand tile (the tray artwork), rasterized once at a size that stays sharp
+/// up to ~96 pt on 2x displays. Used for the sidebar logo and the empty-state hero.
+pub fn brand_mark_pixels() -> &'static Pixels {
     static ICON: OnceLock<Pixels> = OnceLock::new();
     ICON.get_or_init(|| {
-        const SIZE: u32 = 128;
-        let rgba = rasterize_svg_rgba(APP_ICON_SVG, SIZE)
+        const SIZE: u32 = 192;
+        let rgba = rasterize_svg_rgba(TRAY_ICON_SVG, SIZE)
             .unwrap_or_else(|_| vec![0u8; (SIZE * SIZE * 4) as usize]);
         Pixels::from_rgba(SIZE, SIZE, rgba)
     })
@@ -49,7 +51,8 @@ pub fn tray_icon(active: bool) -> TrayIcon {
     } else {
         TRAY_ICON_SVG
     };
-    let rgba = rasterize_svg_rgba(svg, SIZE).unwrap_or_else(|_| vec![0u8; (SIZE * SIZE * 4) as usize]);
+    let rgba =
+        rasterize_svg_rgba(svg, SIZE).unwrap_or_else(|_| vec![0u8; (SIZE * SIZE * 4) as usize]);
     TrayIcon::rgba(SIZE, SIZE, rgba)
 }
 
@@ -62,11 +65,15 @@ pub fn export_hicolor_icons(out_root: &Path) -> Result<(), String> {
         let opt = resvg::usvg::Options::default();
         let tree = resvg::usvg::Tree::from_str(APP_ICON_SVG, &opt)
             .map_err(|e| format!("parse app svg: {e}"))?;
-        let mut pixmap = tiny_skia::Pixmap::new(size, size)
-            .ok_or_else(|| format!("invalid size {size}"))?;
+        let mut pixmap =
+            tiny_skia::Pixmap::new(size, size).ok_or_else(|| format!("invalid size {size}"))?;
         let sx = size as f32 / tree.size().width();
         let sy = size as f32 / tree.size().height();
-        resvg::render(&tree, tiny_skia::Transform::from_scale(sx, sy), &mut pixmap.as_mut());
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(sx, sy),
+            &mut pixmap.as_mut(),
+        );
         let png_path = dir.join("passgui.png");
         pixmap
             .save_png(&png_path)

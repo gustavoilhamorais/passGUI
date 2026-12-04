@@ -1,257 +1,333 @@
-use crate::app_state::{AppState, GeneratorModal, ModalState};
-use crate::ui::icons::app_icon_pixels;
-use crate::ui::theme::Palette;
+use crate::app_state::{AppState, EditorModal, GeneratorModal, ModalState};
+use crate::ui::glyphs;
+use crate::ui::icons::brand_mark_pixels;
+use crate::ui::kit::{self, RADIUS, RADIUS_LG, Tone};
+use crate::ui::theme::{Palette, font};
 use crate::worker::WorkerRequest;
-use rune::tok::{radius, space, type_};
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{Color, Cursor, El, Icon, ScrollSpec, col, el, icon, row, text};
+
+pub const SIDEBAR_W: f32 = 236.0;
 
 pub fn sidebar(s: &AppState, p: Palette) -> El {
     let brand = row()
         .key("sidebar-brand")
         .w_full()
-        .h(54.0)
-        .px(space::S3)
-        .gap(space::S2)
+        .h(52.0)
+        .px(8.0)
+        .gap(10.0)
         .center_y()
         .child(
             el().key("brand-logo")
-                .size(28.0, 28.0)
-                .pixels(app_icon_pixels()),
+                .size(30.0, 30.0)
+                .radius(8.0)
+                .shadow(2.0, 6.0, p.shadow.alpha(0.35))
+                .pixels(brand_mark_pixels()),
         )
         .child(
             col()
-                .child(text("passGUI").font(type_::TITLE).color(p.text))
+                .gap(1.0)
                 .child(
-                    text(format!("{} items", s.entries.len()))
-                        .font(type_::SECTION)
+                    row()
+                        .child(text("pass").font(font::WORDMARK).color(p.text))
+                        .child(text("GUI").font(font::WORDMARK).color(p.accent_fg)),
+                )
+                .child(
+                    text("Unix password store")
+                        .font(font::CAPTION)
                         .color(p.text_muted),
                 ),
         );
 
-    let all_selected = s.selected_folder.is_none() && !s.deep_search_active;
-    let all_items_btn = row()
-        .key("folder-all")
-        .role("button")
-        .label("All Items")
-        .w_full()
-        .h(34.0)
-        .px(space::S3)
-        .radius(radius::MD)
-        .center_y()
-        .justify_between()
-        .fill(if all_selected { p.card_selected } else { p.sidebar })
-        .hover(if all_selected { p.card_selected } else { p.card_hover })
-        .on_press(|s: &mut AppState| {
-            s.selected_folder = None;
-            s.deep_search_active = false;
-            s.rebuild_filter();
-        })
-        .child(
-            text("All Items")
-                .font(type_::LABEL)
-                .color(if all_selected { p.accent } else { p.text }),
-        )
-        .child(
-            text(s.entries.len().to_string())
-                .font(type_::SECTION)
-                .color(p.text_muted),
-        );
+    let new_btn = kit::button(
+        "new-entry-btn",
+        "New item",
+        Some(&glyphs::PLUS),
+        Tone::Primary,
+        p,
+    )
+    .w_full()
+    .h(36.0)
+    .help("New item (Ctrl+N)")
+    .on_press(|s: &mut AppState| {
+        let modal = EditorModal::new_entry(s.selected_folder.as_deref());
+        s.modal = Some(ModalState::Editor(Box::new(modal)));
+    });
 
-    let mut folder_list = col().key("folder-tree").w_full().gap(2.0);
+    let all_selected = s.selected_folder.is_none() && !s.deep_search_active;
+    let all_items = nav_row(
+        "folder-all",
+        &glyphs::LAYERS,
+        "All items",
+        Some(s.entries.len()),
+        all_selected,
+        0.0,
+        p,
+    )
+    .on_press(|s: &mut AppState| {
+        s.selected_folder = None;
+        s.deep_search_active = false;
+        s.list_scroll_start = 0;
+        s.rebuild_filter();
+    });
+
+    let mut folder_list = col().key("folder-tree").w_full().gap(1.0);
     for folder in &s.folders {
         let is_selected = s.selected_folder.as_deref() == Some(folder.path.as_str());
         let folder_path = folder.path.clone();
-        let indent = (folder.depth as f32) * 12.0;
-        let row_el = row()
-            .key(format!("folder:{}", folder.path))
-            .role("button")
+        folder_list = folder_list.child(
+            nav_row(
+                format!("folder:{}", folder.path),
+                &glyphs::FOLDER,
+                &folder.name,
+                Some(folder.count),
+                is_selected,
+                folder.depth as f32 * 14.0,
+                p,
+            )
             .label(format!("Folder {}", folder.name))
-            .w_full()
-            .h(30.0)
-            .pl(space::S3 + indent)
-            .pr(space::S3)
-            .radius(radius::MD)
-            .center_y()
-            .justify_between()
-            .fill(if is_selected { p.card_selected } else { p.sidebar })
-            .hover(if is_selected { p.card_selected } else { p.card_hover })
             .on_press(move |s: &mut AppState| {
                 s.selected_folder = Some(folder_path.clone());
                 s.deep_search_active = false;
+                s.list_scroll_start = 0;
                 s.rebuild_filter();
-            })
-            .child(
-                text(&folder.name)
-                    .font(type_::BODY)
-                    .color(if is_selected { p.accent } else { p.text_secondary }),
-            )
-            .child(
-                text(folder.count.to_string())
-                    .font(type_::SECTION)
-                    .color(p.text_muted),
-            );
-        folder_list = folder_list.child(row_el);
+            }),
+        );
+    }
+    if s.folders.is_empty() {
+        folder_list = folder_list.child(
+            text("No folders yet")
+                .px(10.0)
+                .py(6.0)
+                .font(font::CAPTION)
+                .color(p.text_faint),
+        );
     }
 
-    let git_card = if s.git_status.is_repo {
-        let status_label = if s.git_status.dirty_count > 0 {
-            format!("{} ({} changed)", s.git_status.branch, s.git_status.dirty_count)
-        } else {
-            format!("{} (clean)", s.git_status.branch)
-        };
-        Some(
-            col()
-                .key("git-sync-card")
-                .w_full()
-                .px(space::S2)
-                .py(space::S2)
-                .gap(space::S2)
-                .radius(radius::MD)
-                .fill(p.card)
-                .border(1.0, p.border_subtle)
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .child(text("Git Vault").font(type_::SECTION).color(p.text_muted))
-                        .child(text(status_label).font(type_::SECTION).color(p.success)),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .gap(space::S2)
-                        .child(small_sidebar_btn("git-pull", "Pull", p, |s| {
-                            s.request(WorkerRequest::GitPull);
-                        }))
-                        .child(small_sidebar_btn("git-push", "Push", p, |s| {
-                            s.request(WorkerRequest::GitPush);
-                        })),
-                ),
-        )
-    } else {
-        None
-    };
-
-    let footer = col()
-        .key("sidebar-footer")
-        .w_full()
-        .gap(space::S2)
-        .child(sidebar_action_btn("open-generator", "Generator", p, |s| {
-            let gm = GeneratorModal::new(
-                s.config.password_defaults.clone(),
-                s.config.passphrase_defaults.clone(),
-            );
-            s.modal = Some(ModalState::Generator(gm));
-        }))
-        .child(
-            row()
-                .w_full()
-                .gap(space::S2)
-                .child(
-                    row()
-                        .key("lock-vault-btn")
-                        .role("button")
-                        .label("Lock Vault")
-                        .grow(1.0)
-                        .h(30.0)
-                        .center()
-                        .radius(radius::MD)
-                        .fill(p.card)
-                        .hover(p.card_hover)
-                        .border(1.0, p.border_subtle)
-                        .on_press_tx(|s: &mut AppState, tx| s.lock_vault(Some(tx)))
-                        .child(text("Lock").font(type_::LABEL).color(p.text_secondary)),
-                )
-                .child(
-                    row()
-                        .key("open-settings-btn")
-                        .role("button")
-                        .label("Settings")
-                        .grow(1.0)
-                        .h(30.0)
-                        .center()
-                        .radius(radius::MD)
-                        .fill(p.card)
-                        .hover(p.card_hover)
-                        .border(1.0, p.border_subtle)
-                        .on_press(|s: &mut AppState| {
-                            s.modal = Some(ModalState::Settings);
-                        })
-                        .child(text("Settings").font(type_::LABEL).color(p.text_secondary)),
-                ),
+    let generator = nav_row(
+        "open-generator",
+        &glyphs::DICE,
+        "Generator",
+        None,
+        false,
+        0.0,
+        p,
+    )
+    .help("Password generator (Ctrl+G)")
+    .on_press(|s: &mut AppState| {
+        let gm = GeneratorModal::new(
+            s.config.password_defaults.clone(),
+            s.config.passphrase_defaults.clone(),
         );
+        s.modal = Some(ModalState::Generator(gm));
+    });
+
+    let scroll_body = col()
+        .w_full()
+        .gap(2.0)
+        .child(all_items)
+        .child(section_header("Folders", p))
+        .child(folder_list)
+        .child(section_header("Tools", p))
+        .child(generator);
 
     let mut root = col()
         .key("sidebar")
-        .w(218.0)
+        .w(SIDEBAR_W)
         .h_full()
-        .px(space::S2)
-        .py(space::S2)
-        .gap(space::S2)
+        .px(10.0)
+        .pt(8.0)
+        .pb(10.0)
+        .gap(10.0)
         .fill(p.sidebar)
+        .border_sides([0.0, 1.0, 0.0, 0.0], p.border_subtle)
         .child(brand)
-        .child(all_items_btn)
-        .child(
-            text("FOLDERS")
-                .px(space::S3)
-                .pt(space::S2)
-                .font(type_::SECTION)
-                .color(p.text_muted),
-        )
+        .child(new_btn)
         .child(
             col()
                 .key("folder-scroll")
                 .w_full()
                 .grow(1.0)
+                .min_h(0.0)
                 .scroll(ScrollSpec::default())
-                .child(folder_list),
+                .child(scroll_body),
         );
 
-    if let Some(gc) = git_card {
-        root = root.child(gc);
+    if s.git_status.is_repo {
+        root = root.child(git_card(s, p));
     }
-    root.child(footer)
+    root.child(footer(p))
 }
 
-fn sidebar_action_btn(
-    key: &'static str,
-    label: &'static str,
-    p: Palette,
-    f: impl Fn(&mut AppState) + 'static,
-) -> El {
+fn section_header(label: &str, p: Palette) -> El {
     row()
+        .w_full()
+        .px(10.0)
+        .pt(14.0)
+        .pb(4.0)
+        .child(kit::overline(label, p))
+}
+
+fn nav_row(
+    key: impl Into<String>,
+    glyph: &'static Icon,
+    label: &str,
+    count: Option<usize>,
+    selected: bool,
+    indent: f32,
+    p: Palette,
+) -> El {
+    let (fg, icon_fg) = if selected {
+        (p.text, p.accent_fg)
+    } else {
+        (p.text_secondary, p.text_muted)
+    };
+    let mut r = row()
         .key(key)
         .role("button")
-        .label(label)
+        .label(label.to_owned())
+        .checked(selected)
         .w_full()
         .h(32.0)
-        .px(space::S3)
-        .center()
-        .radius(radius::MD)
-        .fill(p.accent_soft)
-        .hover(p.card_selected)
-        .on_press(f)
-        .child(text(label).font(type_::LABEL).color(p.accent))
+        .pl(10.0 + indent)
+        .pr(10.0)
+        .gap(10.0)
+        .center_y()
+        .radius(RADIUS)
+        .cursor(Cursor::Pointer)
+        .hover_group();
+    r = if selected {
+        r.fill(p.card_selected)
+    } else {
+        r.fill(Color::TRANSPARENT).hover_fill(p.ghost_hover)
+    };
+    r = r
+        .child(icon(glyph, 16.0).color(icon_fg).group_color(if selected {
+            p.accent_fg
+        } else {
+            p.text_secondary
+        }))
+        .child(
+            text(label.to_owned())
+                .font(if selected {
+                    font::BODY_STRONG
+                } else {
+                    font::BODY
+                })
+                .color(fg)
+                .grow(1.0)
+                .truncate(),
+        );
+    if let Some(n) = count {
+        r = r.child(text(n.to_string()).font(font::COUNT).color(if selected {
+            p.accent_fg
+        } else {
+            p.text_faint
+        }));
+    }
+    r
 }
 
-fn small_sidebar_btn(
-    key: &'static str,
-    label: &'static str,
-    p: Palette,
-    f: impl Fn(&mut AppState) + 'static,
-) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .grow(1.0)
-        .h(26.0)
-        .center()
-        .radius(radius::SM)
-        .fill(p.input_bg)
-        .hover(p.card_hover)
+fn git_card(s: &AppState, p: Palette) -> El {
+    let dirty = s.git_status.dirty_count;
+    let (dot, status) = if dirty > 0 {
+        (p.warning, format!("{dirty} uncommitted"))
+    } else {
+        (p.success, "In sync".to_owned())
+    };
+    let mut sync_detail = String::new();
+    if s.git_status.ahead > 0 {
+        sync_detail.push_str(&format!("↑{} ", s.git_status.ahead));
+    }
+    if s.git_status.behind > 0 {
+        sync_detail.push_str(&format!("↓{}", s.git_status.behind));
+    }
+
+    col()
+        .key("git-sync-card")
+        .w_full()
+        .padding(10.0)
+        .gap(8.0)
+        .radius(RADIUS_LG)
+        .fill(p.card)
         .border(1.0, p.border_subtle)
-        .on_press(f)
-        .child(text(label).font(type_::SECTION).color(p.text_secondary))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(icon(&glyphs::BRANCH, 15.0).color(p.text_muted))
+                .child(
+                    text(s.git_status.branch.clone())
+                        .font(font::LABEL)
+                        .color(p.text)
+                        .grow(1.0)
+                        .truncate(),
+                )
+                .child(
+                    kit::icon_button_sized(
+                        "git-pull",
+                        &glyphs::PULL,
+                        "Pull (pass git pull)",
+                        26.0,
+                        p,
+                    )
+                    .on_press(|s: &mut AppState| s.request(WorkerRequest::GitPull)),
+                )
+                .child(
+                    kit::icon_button_sized(
+                        "git-push",
+                        &glyphs::PUSH,
+                        "Push (pass git push)",
+                        26.0,
+                        p,
+                    )
+                    .on_press(|s: &mut AppState| s.request(WorkerRequest::GitPush)),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .child(el().size(7.0, 7.0).radius(3.5).fill(dot))
+                .child(
+                    text(status)
+                        .font(font::CAPTION)
+                        .color(p.text_muted)
+                        .grow(1.0),
+                )
+                .child(text(sync_detail).font(font::COUNT).color(p.text_muted)),
+        )
+}
+
+fn footer(p: Palette) -> El {
+    row()
+        .key("sidebar-footer")
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .child(
+            kit::button(
+                "lock-vault-btn",
+                "Lock vault",
+                Some(&glyphs::LOCK),
+                Tone::Ghost,
+                p,
+            )
+            .grow(1.0)
+            .justify_start()
+            .help("Lock vault and clear the gpg-agent cache (Ctrl+L)")
+            .on_press_tx(|s: &mut AppState, tx| s.lock_vault(Some(tx))),
+        )
+        .child(
+            kit::icon_button(
+                "open-settings-btn",
+                &glyphs::SLIDERS,
+                "Settings (Ctrl+,)",
+                p,
+            )
+            .size(32.0, 32.0)
+            .radius(RADIUS)
+            .on_press(|s: &mut AppState| s.modal = Some(ModalState::Settings)),
+        )
 }

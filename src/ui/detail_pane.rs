@@ -1,11 +1,14 @@
 use crate::app_state::{AppState, EditorModal, ModalState, RenameModal};
-use crate::generator::{StrengthLevel, assess_strength};
-use crate::pass_format::ParsedEntry;
+use crate::generator::assess_strength;
+use crate::pass_format::{EntryKind, ParsedEntry};
 use crate::totp::TotpConfig;
-use crate::ui::icons::app_icon_pixels;
-use crate::ui::theme::Palette;
-use rune::tok::{radius, space, type_};
-use rune::{El, ScrollSpec, TextEdit, col, el, row, text};
+use crate::ui::glyphs;
+use crate::ui::icons::brand_mark_pixels;
+use crate::ui::kit::{self, RADIUS_LG, Tone};
+use crate::ui::theme::{Palette, font};
+use rune::{Align, El, Icon, ScrollSpec, TextEdit, col, el, icon, row, text};
+
+const CONTENT_MAX_W: f32 = 720.0;
 
 pub fn detail_pane(s: &AppState, p: Palette) -> El {
     let Some(path) = &s.selected_path else {
@@ -13,84 +16,155 @@ pub fn detail_pane(s: &AppState, p: Palette) -> El {
     };
 
     if s.decrypting {
-        return col()
-            .key("detail-decrypting")
-            .grow(1.0)
-            .h_full()
-            .center()
-            .gap(space::S2)
-            .fill(p.bg)
-            .child(text(format!("Decrypting {path}...")).font(type_::TITLE).color(p.text))
-            .child(
-                text("Waiting for pass / gpg-agent")
-                    .font(type_::BODY)
-                    .color(p.text_muted),
-            );
+        return centered_state(
+            "detail-decrypting",
+            &glyphs::KEY,
+            p.accent_fg,
+            "Decrypting…",
+            &format!("Waiting for gpg-agent to open {path}"),
+            None,
+            p,
+        );
     }
 
     let Some(entry) = &s.active_entry else {
-        return col()
-            .key("detail-locked")
-            .grow(1.0)
-            .h_full()
-            .center()
-            .gap(space::S3)
-            .fill(p.bg)
-            .child(text(path).font(type_::TITLE).color(p.text))
-            .child(
-                text("Entry is locked. Click below to decrypt with GPG.")
-                    .font(type_::BODY)
-                    .color(p.text_muted),
-            )
-            .child({
-                let p_clone = path.clone();
-                row()
-                    .key("unlock-entry-btn")
-                    .role("button")
-                    .label("Decrypt Entry")
-                    .h(34.0)
-                    .px(16.0)
-                    .center()
-                    .radius(radius::MD)
-                    .fill(p.accent)
-                    .hover(p.accent_hover)
-                    .on_press(move |s: &mut AppState| s.select_entry(p_clone.clone()))
-                    .child(text("Decrypt").font(type_::LABEL).color(p.accent_text))
-            });
+        let p_clone = path.clone();
+        return centered_state(
+            "detail-locked",
+            &glyphs::LOCK,
+            p.text_muted,
+            path,
+            "This entry is encrypted. Decrypt it with your GPG key to view it.",
+            Some(
+                kit::button(
+                    "unlock-entry-btn",
+                    "Decrypt",
+                    Some(&glyphs::KEY),
+                    Tone::Primary,
+                    p,
+                )
+                .label("Decrypt Entry")
+                .on_press(move |s: &mut AppState| s.select_entry(p_clone.clone())),
+            ),
+            p,
+        );
     };
 
     render_entry_detail(path, entry, s, p)
 }
 
+fn centered_state(
+    key: &'static str,
+    glyph: &'static Icon,
+    glyph_color: rune::Color,
+    title: &str,
+    body: &str,
+    action: Option<El>,
+    p: Palette,
+) -> El {
+    let mut c = col()
+        .key(key)
+        .grow(1.0)
+        .h_full()
+        .center()
+        .gap(12.0)
+        .px(32.0)
+        .fill(p.bg)
+        .child(
+            el().size(56.0, 56.0)
+                .radius(RADIUS_LG + 4.0)
+                .center()
+                .fill(p.card)
+                .border(1.0, p.border_subtle)
+                .shadow(2.0, 8.0, p.shadow.alpha(0.2))
+                .child(icon(glyph, 24.0).color(glyph_color)),
+        )
+        .child(text(title.to_owned()).font(font::TITLE).color(p.text))
+        .child(
+            text(body.to_owned())
+                .font(font::BODY)
+                .color(p.text_muted)
+                .wrap()
+                .align(Align::Center)
+                .max_w(360.0),
+        );
+    if let Some(a) = action {
+        c = c.child(el().pt(4.0).child(a));
+    }
+    c
+}
+
 fn empty_hero(s: &AppState, p: Palette) -> El {
+    let hint = |keys: &[&str], label: &str| {
+        row()
+            .w_full()
+            .h(30.0)
+            .gap(12.0)
+            .center_y()
+            .child(
+                text(label.to_owned())
+                    .font(font::BODY)
+                    .color(p.text_secondary)
+                    .grow(1.0),
+            )
+            .child(kit::shortcut(keys, p))
+    };
     col()
         .key("detail-empty")
         .grow(1.0)
         .h_full()
         .center()
-        .gap(space::S3)
+        .gap(14.0)
         .fill(p.bg)
-        .child(el().size(64.0, 64.0).pixels(app_icon_pixels()))
-        .child(text("passGUI").font(type_::TITLE).color(p.text))
+        .child(
+            el().size(76.0, 76.0)
+                .radius(19.0)
+                .shadow(8.0, 24.0, p.shadow.alpha(0.45))
+                .pixels(brand_mark_pixels()),
+        )
+        .child(el().h(4.0))
+        .child(text("Nothing selected").font(font::DISPLAY).color(p.text))
         .child(
             text(format!(
-                "Select an entry from {} items, or press Ctrl+N to create one.",
+                "Pick one of your {} items, or create a new one. Secrets stay encrypted until you open them.",
                 s.entries.len()
             ))
-            .font(type_::BODY)
-            .color(p.text_secondary),
+            .font(font::BODY)
+            .color(p.text_muted)
+            .wrap()
+            .align(Align::Center)
+            .max_w(340.0),
         )
         .child(
-            text("Ctrl+K Search  |  Ctrl+G Generator  |  Ctrl+L Lock")
-                .font(type_::SECTION)
-                .color(p.text_muted),
+            col()
+                .w(280.0)
+                .mt(10.0)
+                .padding(10.0)
+                .gap(2.0)
+                .radius(RADIUS_LG)
+                .fill(p.card)
+                .border(1.0, p.border_subtle)
+                .child(hint(&["Ctrl", "K"], "Search"))
+                .child(hint(&["Ctrl", "N"], "New item"))
+                .child(hint(&["Ctrl", "G"], "Generate password"))
+                .child(hint(&["Ctrl", "L"], "Lock vault")),
         )
+}
+
+fn kind_glyph(kind: EntryKind) -> &'static Icon {
+    match kind {
+        EntryKind::Login => &glyphs::KEY,
+        EntryKind::Card => &glyphs::CARD,
+        EntryKind::Identity => &glyphs::USER,
+        EntryKind::SshKey => &glyphs::TERMINAL,
+        EntryKind::Note => &glyphs::NOTE,
+    }
 }
 
 fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette) -> El {
     let (folder, title) = match path.rsplit_once('/') {
         Some((f, n)) => (f, n),
-        None => ("root", path),
+        None => ("", path),
     };
 
     let path_for_edit = path.to_owned();
@@ -99,461 +173,518 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
     let path_for_dup = path.to_owned();
     let path_for_del = path.to_owned();
 
-    let header = row()
+    let breadcrumb = {
+        let mut b = row()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(6.0)
+            .center_y()
+            .child(icon(&glyphs::FOLDER, 14.0).color(p.text_faint));
+        let crumbs: Vec<&str> = if folder.is_empty() {
+            vec!["Root"]
+        } else {
+            folder.split('/').collect()
+        };
+        for (i, c) in crumbs.iter().enumerate() {
+            if i > 0 {
+                b = b.child(text("/").font(font::CAPTION).color(p.text_faint));
+            }
+            b = b.child(
+                text((*c).to_owned())
+                    .font(font::CAPTION)
+                    .color(p.text_muted),
+            );
+        }
+        b
+    };
+
+    let toolbar = row()
         .key("detail-header")
         .w_full()
-        .justify_between()
+        .h(52.0)
+        .gap(4.0)
         .center_y()
-        .pb(space::S3)
+        .child(breadcrumb)
         .child(
-            col()
-                .gap(4.0)
-                .child(
-                    row()
-                        .gap(space::S2)
-                        .center_y()
-                        .child(text(title).key("detail-title").font(type_::TITLE).color(p.text))
-                        .child(badge(entry.kind.label(), p.accent_soft, p.accent)),
-                )
-                .child(text(folder).font(type_::SECTION).color(p.text_muted)),
+            kit::button(
+                "edit-entry-btn",
+                "Edit",
+                Some(&glyphs::PENCIL),
+                Tone::Secondary,
+                p,
+            )
+            .h(30.0)
+            .on_press(move |s: &mut AppState| {
+                let modal = EditorModal::from_existing(&path_for_edit, &entry_for_edit);
+                s.modal = Some(ModalState::Editor(Box::new(modal)));
+            }),
+        )
+        .child(el().w(4.0))
+        .child(
+            kit::icon_button(
+                "rename-entry-btn",
+                &glyphs::FOLDER_MOVE,
+                "Move or rename",
+                p,
+            )
+            .on_press(move |s: &mut AppState| {
+                s.modal = Some(ModalState::Rename(Box::new(RenameModal {
+                    old_path: path_for_rename.clone(),
+                    new_path: TextEdit::new(&path_for_rename),
+                    duplicate: false,
+                })));
+            }),
         )
         .child(
-            row()
-                .gap(space::S2)
-                .child(action_btn("edit-entry-btn", "Edit", p, move |s| {
-                    let modal = EditorModal::from_existing(&path_for_edit, &entry_for_edit);
-                    s.modal = Some(ModalState::Editor(Box::new(modal)));
-                }))
-                .child(action_btn("rename-entry-btn", "Move", p, move |s| {
-                    s.modal = Some(ModalState::Rename(Box::new(RenameModal {
-                        old_path: path_for_rename.clone(),
-                        new_path: TextEdit::new(&path_for_rename),
-                        duplicate: false,
-                    })));
-                }))
-                .child(action_btn("dup-entry-btn", "Duplicate", p, move |s| {
+            kit::icon_button("dup-entry-btn", &glyphs::DUPLICATE, "Duplicate", p).on_press(
+                move |s: &mut AppState| {
                     s.modal = Some(ModalState::Rename(Box::new(RenameModal {
                         old_path: path_for_dup.clone(),
                         new_path: TextEdit::new(format!("{path_for_dup}-copy")),
                         duplicate: true,
                     })));
-                }))
-                .child(action_btn(
-                    "toggle-raw-btn",
-                    if s.show_raw { "Structured" } else { "Raw" },
-                    p,
-                    |s| s.show_raw = !s.show_raw,
-                ))
+                },
+            ),
+        )
+        .child({
+            let b = kit::icon_button(
+                "toggle-raw-btn",
+                if s.show_raw {
+                    &glyphs::ROWS
+                } else {
+                    &glyphs::CODE
+                },
+                if s.show_raw {
+                    "Show structured fields"
+                } else {
+                    "Show raw pass entry"
+                },
+                p,
+            );
+            let b = if s.show_raw { b.fill(p.accent_soft) } else { b };
+            b.on_press(|s: &mut AppState| s.show_raw = !s.show_raw)
+        })
+        .child(el().w(1.0).h(18.0).ml(4.0).mr(4.0).fill(p.divider))
+        .child(
+            kit::tinted_icon_button(
+                "delete-entry-btn",
+                &glyphs::TRASH,
+                "Delete Entry",
+                p.danger,
+                rune::Color::TRANSPARENT,
+                p.danger_soft,
+            )
+            .on_press(move |s: &mut AppState| {
+                s.modal = Some(ModalState::ConfirmDelete {
+                    path: path_for_del.clone(),
+                });
+            }),
+        );
+
+    let hero = row()
+        .key("detail-hero")
+        .w_full()
+        .pt(8.0)
+        .pb(22.0)
+        .gap(16.0)
+        .center_y()
+        .child(kit::avatar(title, 56.0, p))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(
+                    text(title.to_owned())
+                        .key("detail-title")
+                        .font(font::DISPLAY)
+                        .color(p.text)
+                        .truncate(),
+                )
                 .child(
                     row()
-                        .key("delete-entry-btn")
-                        .role("button")
-                        .label("Delete Entry")
-                        .h(30.0)
-                        .px(space::S3)
-                        .center()
-                        .radius(radius::MD)
-                        .fill(p.danger_soft)
-                        .hover(p.danger)
-                        .on_press(move |s: &mut AppState| {
-                            s.modal = Some(ModalState::ConfirmDelete {
-                                path: path_for_del.clone(),
-                            });
-                        })
-                        .child(text("Delete").font(type_::LABEL).color(p.danger)),
+                        .gap(6.0)
+                        .center_y()
+                        .child(kit::icon_badge(
+                            kind_glyph(entry.kind),
+                            entry.kind.label(),
+                            p.accent_fg,
+                            p.accent_soft,
+                        ))
+                        .child(
+                            text(format!("{path}.gpg"))
+                                .font(font::CAPTION)
+                                .color(p.text_faint)
+                                .truncate(),
+                        ),
                 ),
         );
 
-    let mut body = col().key("detail-body").w_full().gap(space::S3).pt(space::S3);
+    let mut body = col()
+        .key("detail-body")
+        .w_full()
+        .max_w(CONTENT_MAX_W)
+        .gap(14.0);
 
     if s.show_raw {
         body = body.child(
             col()
                 .key("raw-card")
                 .w_full()
-                .px(space::S3).py(space::S3)
-                .gap(space::S2)
-                .radius(radius::LG)
-                .fill(p.card)
+                .padding(16.0)
+                .gap(10.0)
+                .radius(RADIUS_LG)
+                .fill(p.input_bg)
                 .border(1.0, p.border_subtle)
-                .child(text("Raw pass entry").font(type_::SECTION).color(p.text_muted))
                 .child(
-                    text(if s.password_revealed {
-                        entry.raw.as_str().to_owned()
-                    } else {
-                        "Hidden — click Reveal on the secret field to view raw plaintext.".into()
-                    })
-                    .font(type_::BODY)
-                    .color(p.text),
-                ),
+                    row()
+                        .gap(8.0)
+                        .center_y()
+                        .child(icon(&glyphs::CODE, 15.0).color(p.text_muted))
+                        .child(kit::overline("Raw pass entry", p)),
+                )
+                .child(if s.password_revealed {
+                    text(entry.raw.as_str().to_owned())
+                        .font(font::MONO_SMALL)
+                        .color(p.text)
+                        .wrap()
+                } else {
+                    text("Hidden. Reveal the password to show the raw plaintext.")
+                        .font(font::BODY)
+                        .color(p.text_muted)
+                }),
         );
     } else {
-        // Primary secret / password card
-        if !entry.secret.is_empty() {
-            let health = assess_strength(&entry.secret);
-            let (badge_bg, badge_fg) = match health.level {
-                StrengthLevel::Weak => (p.danger_soft, p.danger),
-                StrengthLevel::Fair => (p.warning_soft, p.warning),
-                StrengthLevel::Strong | StrengthLevel::Excellent => (p.success_soft, p.success),
-            };
-            let display_secret = if s.password_revealed {
-                entry.secret.as_str().to_owned()
-            } else {
-                "•".repeat(entry.secret.chars().count().clamp(8, 24))
-            };
-            let secret_for_copy = entry.secret.as_str().to_owned();
-            let secret_card = col()
-                .key("secret-card")
-                .w_full()
-                .px(space::S3).py(space::S3)
-                .gap(space::S2)
-                .radius(radius::LG)
-                .fill(p.card)
-                .border(1.0, p.border_subtle)
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .child(text("PASSWORD").font(type_::SECTION).color(p.text_muted))
-                        .child(badge(
-                            &format!("{} ({:.0} bits)", health.level.label(), health.entropy_bits),
-                            badge_bg,
-                            badge_fg,
-                        )),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .gap(space::S2)
-                        .child(
-                            text(display_secret)
-                                .key("detail-password-value")
-                                .font(type_::TITLE)
-                                .color(p.text),
-                        )
-                        .child(
-                            row()
-                                .gap(space::S2)
-                                .child(action_btn(
-                                    "reveal-password-btn",
-                                    if s.password_revealed { "Hide" } else { "Reveal" },
-                                    p,
-                                    |s| s.password_revealed = !s.password_revealed,
-                                ))
-                                .child(
-                                    row()
-                                        .key("copy-password-btn")
-                                        .role("button")
-                                        .label("Copy Password")
-                                        .h(30.0)
-                                        .px(space::S3)
-                                        .center()
-                                        .radius(radius::MD)
-                                        .fill(p.accent)
-                                        .hover(p.accent_hover)
-                                        .on_press_tx(move |s: &mut AppState, tx| {
-                                            s.copy_secret_text(tx, &secret_for_copy, "Password copied");
-                                        })
-                                        .child(text("Copy").font(type_::LABEL).color(p.accent_text)),
-                                ),
-                        ),
-                );
-            body = body.child(secret_card);
-        }
-
-        // Username
-        if let Some(username) = &entry.username {
-            let u_copy = username.clone();
-            body = body.child(field_card(
-                "username-card",
-                "USERNAME / LOGIN",
-                username,
-                "copy-username-btn",
-                "Copy",
-                p,
-                move |s, tx| {
-                    tx.copy(&u_copy);
-                    s.set_toast("Username copied", false);
-                },
-            ));
-        }
-
-        // Live TOTP 2FA card
-        if let Some(totp_raw) = &entry.totp {
-            let totp_card = match TotpConfig::parse(totp_raw) {
-                Ok(cfg) => {
-                    let live = cfg.generate_now();
-                    let formatted = if live.code.len() == 6 {
-                        format!("{} {}", &live.code[..3], &live.code[3..])
-                    } else {
-                        live.code.clone()
-                    };
-                    let code_copy = live.code.clone();
-                    col()
-                        .key("totp-card")
-                        .w_full()
-                        .px(space::S3).py(space::S3)
-                        .gap(space::S2)
-                        .radius(radius::LG)
-                        .fill(p.card)
-                        .border(1.0, p.border_subtle)
-                        .child(
-                            row()
-                                .w_full()
-                                .justify_between()
-                                .center_y()
-                                .child(text("2FA / TOTP").font(type_::SECTION).color(p.text_muted))
-                                .child(badge(
-                                    &format!("{}s left", live.remaining_secs),
-                                    p.success_soft,
-                                    p.success,
-                                )),
-                        )
-                        .child(
-                            row()
-                                .w_full()
-                                .justify_between()
-                                .center_y()
-                                .child(
-                                    text(formatted)
-                                        .key("totp-code-value")
-                                        .font(type_::TITLE)
-                                        .color(p.success),
-                                )
-                                .child(
-                                    row()
-                                        .key("copy-totp-btn")
-                                        .role("button")
-                                        .label("Copy TOTP")
-                                        .h(30.0)
-                                        .px(space::S3)
-                                        .center()
-                                        .radius(radius::MD)
-                                        .fill(p.success_soft)
-                                        .hover(p.card_hover)
-                                        .on_press_tx(move |s: &mut AppState, tx| {
-                                            s.copy_secret_text(tx, &code_copy, "2FA code copied");
-                                        })
-                                        .child(text("Copy Code").font(type_::LABEL).color(p.success)),
-                                ),
-                        )
-                }
-                Err(err) => col()
-                    .key("totp-card-err")
-                    .w_full()
-                    .px(space::S3).py(space::S3)
-                    .radius(radius::LG)
-                    .fill(p.card)
-                    .border(1.0, p.danger)
-                    .child(text(format!("Invalid TOTP: {err}")).font(type_::BODY).color(p.danger)),
-            };
-            body = body.child(totp_card);
-        }
-
-        // URLs
-        for (i, url) in entry.urls.iter().enumerate() {
-            let u_copy = url.clone();
-            body = body.child(field_card(
-                &format!("url-card-{i}"),
-                "WEBSITE",
-                url,
-                &format!("copy-url-{i}"),
-                "Copy URL",
-                p,
-                move |s, tx| {
-                    tx.copy(&u_copy);
-                    s.set_toast("URL copied", false);
-                },
-            ));
-        }
-
-        // Card details
-        if let Some(card) = &entry.card {
-            let mut c_col = col()
-                .key("card-details")
-                .w_full()
-                .px(space::S3).py(space::S3)
-                .gap(space::S2)
-                .radius(radius::LG)
-                .fill(p.card)
-                .border(1.0, p.border_subtle)
-                .child(text("PAYMENT CARD").font(type_::SECTION).color(p.text_muted));
-            if let Some(h) = &card.cardholder_name {
-                c_col = c_col.child(kv_line("Cardholder", h, p));
-            }
-            if let Some(b) = &card.brand {
-                c_col = c_col.child(kv_line("Brand", b, p));
-            }
-            if card.exp_month.is_some() || card.exp_year.is_some() {
-                let exp = format!(
-                    "{}/{}",
-                    card.exp_month.as_deref().unwrap_or("--"),
-                    card.exp_year.as_deref().unwrap_or("----")
-                );
-                c_col = c_col.child(kv_line("Expires", &exp, p));
-            }
-            if let Some(code) = &card.code {
-                let shown = if s.password_revealed {
-                    code.as_str()
-                } else {
-                    "•••"
-                };
-                c_col = c_col.child(kv_line("Security Code", shown, p));
-            }
-            body = body.child(c_col);
-        }
-
-        // SSH Key details
-        if let Some(ssh) = &entry.ssh {
-            let mut s_col = col()
-                .key("ssh-details")
-                .w_full()
-                .px(space::S3).py(space::S3)
-                .gap(space::S2)
-                .radius(radius::LG)
-                .fill(p.card)
-                .border(1.0, p.border_subtle)
-                .child(text("SSH KEY").font(type_::SECTION).color(p.text_muted));
-            if let Some(fp) = &ssh.fingerprint {
-                s_col = s_col.child(kv_line("Fingerprint", fp, p));
-            }
-            if let Some(pk) = &ssh.public_key {
-                s_col = s_col.child(kv_line("Public Key", pk, p));
-            }
-            body = body.child(s_col);
-        }
-
-        // Identity / Custom fields
-        if !entry.identity.is_empty() || !entry.custom_fields.is_empty() {
-            let mut f_col = col()
-                .key("custom-fields-card")
-                .w_full()
-                .px(space::S3).py(space::S3)
-                .gap(space::S2)
-                .radius(radius::LG)
-                .fill(p.card)
-                .border(1.0, p.border_subtle)
-                .child(text("FIELDS").font(type_::SECTION).color(p.text_muted));
-            for (k, v) in entry.identity.iter().chain(entry.custom_fields.iter()) {
-                f_col = f_col.child(kv_line(k, v, p));
-            }
-            body = body.child(f_col);
-        }
-
-        // Notes
-        if !entry.notes.trim().is_empty() {
-            body = body.child(
-                col()
-                    .key("notes-card")
-                    .w_full()
-                    .px(space::S3).py(space::S3)
-                    .gap(space::S2)
-                    .radius(radius::LG)
-                    .fill(p.card)
-                    .border(1.0, p.border_subtle)
-                    .child(text("NOTES").font(type_::SECTION).color(p.text_muted))
-                    .child(text(&entry.notes).font(type_::BODY).color(p.text)),
-            );
-        }
+        body = structured_fields(body, entry, s, p);
     }
 
     col()
         .key("detail-pane")
         .grow(1.0)
         .h_full()
-        .px(20.0).py(20.0)
+        .min_w(0.0)
+        .pl(28.0)
+        .pr(20.0)
+        .pt(8.0)
         .fill(p.bg)
-        .child(header)
+        .child(toolbar)
         .child(
             col()
                 .key("detail-scroll")
                 .w_full()
                 .grow(1.0)
+                .min_h(0.0)
+                .pr(8.0)
+                .pb(24.0)
                 .scroll(ScrollSpec::default())
+                .child(hero)
                 .child(body),
         )
 }
 
-fn field_card(
-    key: &str,
-    label: &str,
-    value: &str,
-    btn_key: &str,
-    btn_label: &str,
-    p: Palette,
-    on_copy: impl Fn(&mut AppState, &mut rune::Tx) + 'static,
-) -> El {
-    col()
-        .key(key.to_owned())
-        .w_full()
-        .px(space::S3).py(space::S3)
-        .gap(space::S1)
-        .radius(radius::LG)
-        .fill(p.card)
-        .border(1.0, p.border_subtle)
-        .child(text(label.to_owned()).font(type_::SECTION).color(p.text_muted))
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(space::S2)
-                .child(text(value.to_owned()).font(type_::BODY).color(p.text))
-                .child(
+fn structured_fields(mut body: El, entry: &ParsedEntry, s: &AppState, p: Palette) -> El {
+    let mut credentials: Vec<El> = Vec::new();
+
+    if let Some(username) = &entry.username {
+        let u_copy = username.clone();
+        credentials.push(kit::field_row(
+            &glyphs::USER,
+            kit::field_label("Username", p),
+            text(username.clone())
+                .font(font::BODY_STRONG)
+                .color(p.text)
+                .truncate(),
+            Some(
+                kit::icon_button("copy-username-btn", &glyphs::COPY, "Copy username", p)
+                    .on_press_tx(move |s: &mut AppState, tx| {
+                        tx.copy(&u_copy);
+                        s.set_toast("Username copied", false);
+                    }),
+            ),
+            p,
+        ));
+    }
+
+    if !entry.secret.is_empty() {
+        let health = assess_strength(&entry.secret);
+        let display_secret = if s.password_revealed {
+            entry.secret.as_str().to_owned()
+        } else {
+            "•".repeat(entry.secret.chars().count().clamp(8, 20))
+        };
+        let secret_for_copy = entry.secret.as_str().to_owned();
+        let label = row()
+            .gap(8.0)
+            .center_y()
+            .child(kit::field_label("Password", p))
+            .child(kit::strength_meter(health.level, 4.0, p).w(52.0))
+            .child(
+                text(format!(
+                    "{} · {:.0} bits",
+                    health.level.label(),
+                    health.entropy_bits
+                ))
+                .font(font::CAPTION)
+                .color(kit::strength_color(health.level, p)),
+            );
+        credentials.push(
+            kit::field_row(
+                &glyphs::KEY,
+                label,
+                text(display_secret)
+                    .key("detail-password-value")
+                    .font(font::MONO)
+                    .color(p.text)
+                    .truncate(),
+                Some(
                     row()
-                        .key(btn_key.to_owned())
-                        .role("button")
-                        .label(btn_label.to_owned())
-                        .h(28.0)
-                        .px(space::S3)
-                        .center()
-                        .radius(radius::MD)
-                        .fill(p.input_bg)
-                        .hover(p.card_hover)
-                        .border(1.0, p.border_subtle)
-                        .on_press_tx(on_copy)
-                        .child(text(btn_label.to_owned()).font(type_::SECTION).color(p.text_secondary)),
+                        .gap(2.0)
+                        .child(
+                            kit::icon_button(
+                                "reveal-password-btn",
+                                if s.password_revealed {
+                                    &glyphs::EYE_OFF
+                                } else {
+                                    &glyphs::EYE
+                                },
+                                if s.password_revealed {
+                                    "Hide password"
+                                } else {
+                                    "Reveal password"
+                                },
+                                p,
+                            )
+                            .on_press(|s: &mut AppState| {
+                                s.password_revealed = !s.password_revealed
+                            }),
+                        )
+                        .child(
+                            kit::tinted_icon_button(
+                                "copy-password-btn",
+                                &glyphs::COPY,
+                                "Copy Password",
+                                p.accent_fg,
+                                p.accent_soft,
+                                p.card_selected,
+                            )
+                            .on_press_tx(
+                                move |s: &mut AppState, tx| {
+                                    s.copy_secret_text(tx, &secret_for_copy, "Password copied");
+                                },
+                            ),
+                        ),
                 ),
-        )
+                p,
+            )
+            .key("secret-card"),
+        );
+    }
+
+    if let Some(totp_raw) = &entry.totp {
+        credentials.push(match TotpConfig::parse(totp_raw) {
+            Ok(cfg) => {
+                let live = cfg.generate_now();
+                let formatted = match live.code.len() {
+                    6 => format!("{} {}", &live.code[..3], &live.code[3..]),
+                    8 => format!("{} {}", &live.code[..4], &live.code[4..]),
+                    _ => live.code.clone(),
+                };
+                let code_copy = live.code.clone();
+                let urgent = live.remaining_secs <= 5;
+                let ring_color = if urgent { p.danger } else { p.success };
+                let frac = (live.remaining_secs as f32 / live.period.max(1) as f32).clamp(0.0, 1.0);
+                let ring = el()
+                    .size(18.0, 18.0)
+                    .radius(9.0)
+                    .center()
+                    .fill(p.divider)
+                    .conic_gradient(
+                        [0.5, 0.5],
+                        0.0,
+                        [
+                            (0.0, ring_color),
+                            (frac, ring_color),
+                            ((frac + 0.002).min(1.0), p.divider),
+                            (1.0, p.divider),
+                        ],
+                    )
+                    .child(el().size(12.0, 12.0).radius(6.0).fill(p.card));
+                kit::field_row(
+                    &glyphs::TIMER,
+                    kit::field_label("One-time code", p),
+                    row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(
+                            text(formatted)
+                                .key("totp-code-value")
+                                .font(font::MONO)
+                                .color(if urgent { p.danger } else { p.text }),
+                        )
+                        .child(ring)
+                        .child(
+                            text(format!("{}s", live.remaining_secs))
+                                .font(font::COUNT)
+                                .color(p.text_muted),
+                        ),
+                    Some(
+                        kit::tinted_icon_button(
+                            "copy-totp-btn",
+                            &glyphs::COPY,
+                            "Copy TOTP",
+                            p.success,
+                            p.success_soft,
+                            p.success_soft.alpha(0.3),
+                        )
+                        .on_press_tx(move |s: &mut AppState, tx| {
+                            s.copy_secret_text(tx, &code_copy, "One-time code copied");
+                        }),
+                    ),
+                    p,
+                )
+                .key("totp-card")
+            }
+            Err(err) => kit::field_row(
+                &glyphs::ALERT,
+                kit::field_label("One-time code", p),
+                text(format!("Invalid TOTP: {err}"))
+                    .font(font::BODY)
+                    .color(p.danger)
+                    .wrap(),
+                None,
+                p,
+            )
+            .key("totp-card-err"),
+        });
+    }
+
+    for (i, url) in entry.urls.iter().enumerate() {
+        let u_copy = url.clone();
+        credentials.push(kit::field_row(
+            &glyphs::GLOBE,
+            kit::field_label("Website", p),
+            text(url.clone())
+                .font(font::BODY)
+                .color(p.accent_fg)
+                .truncate(),
+            Some(
+                kit::icon_button(format!("copy-url-{i}"), &glyphs::COPY, "Copy URL", p)
+                    .on_press_tx(move |s: &mut AppState, tx| {
+                        tx.copy(&u_copy);
+                        s.set_toast("URL copied", false);
+                    }),
+            ),
+            p,
+        ));
+    }
+
+    if !credentials.is_empty() {
+        body = body.child(kit::group("credentials-card", credentials, p));
+    }
+
+    if let Some(card) = &entry.card {
+        let mut rows = Vec::new();
+        if let Some(h) = &card.cardholder_name {
+            rows.push(kit::kv_row(&glyphs::USER, "Cardholder", h, p));
+        }
+        if let Some(b) = &card.brand {
+            rows.push(kit::kv_row(&glyphs::CARD, "Brand", b, p));
+        }
+        if card.exp_month.is_some() || card.exp_year.is_some() {
+            let exp = format!(
+                "{} / {}",
+                card.exp_month.as_deref().unwrap_or("--"),
+                card.exp_year.as_deref().unwrap_or("----")
+            );
+            rows.push(kit::kv_row(&glyphs::TIMER, "Expires", &exp, p));
+        }
+        if let Some(code) = &card.code {
+            let shown = if s.password_revealed {
+                code.as_str()
+            } else {
+                "•••"
+            };
+            rows.push(kit::kv_row(&glyphs::SHIELD, "Security code", shown, p));
+        }
+        if !rows.is_empty() {
+            body =
+                body.child(section("Payment card", p))
+                    .child(kit::group("card-details", rows, p));
+        }
+    }
+
+    if let Some(ssh) = &entry.ssh {
+        let mut rows = Vec::new();
+        if let Some(fp) = &ssh.fingerprint {
+            rows.push(kit::field_row(
+                &glyphs::HASH,
+                kit::field_label("Fingerprint", p),
+                text(fp.clone()).font(font::MONO_SMALL).color(p.text).wrap(),
+                None,
+                p,
+            ));
+        }
+        if let Some(pk) = &ssh.public_key {
+            let pk_copy = pk.clone();
+            rows.push(kit::field_row(
+                &glyphs::TERMINAL,
+                kit::field_label("Public key", p),
+                text(pk.clone()).font(font::MONO_SMALL).color(p.text).wrap(),
+                Some(
+                    kit::icon_button("copy-ssh-pub-btn", &glyphs::COPY, "Copy public key", p)
+                        .on_press_tx(move |s: &mut AppState, tx| {
+                            tx.copy(&pk_copy);
+                            s.set_toast("Public key copied", false);
+                        }),
+                ),
+                p,
+            ));
+        }
+        if !rows.is_empty() {
+            body = body
+                .child(section("SSH key", p))
+                .child(kit::group("ssh-details", rows, p));
+        }
+    }
+
+    if !entry.identity.is_empty() || !entry.custom_fields.is_empty() {
+        let rows = entry
+            .identity
+            .iter()
+            .chain(entry.custom_fields.iter())
+            .map(|(k, v)| kit::kv_row(&glyphs::HASH, k, v, p))
+            .collect();
+        body = body
+            .child(section("Fields", p))
+            .child(kit::group("custom-fields-card", rows, p));
+    }
+
+    if !entry.notes.trim().is_empty() {
+        body = body.child(section("Notes", p)).child(
+            col()
+                .key("notes-card")
+                .w_full()
+                .padding(16.0)
+                .radius(RADIUS_LG)
+                .fill(p.card)
+                .border(1.0, p.border_subtle)
+                .child(
+                    text(entry.notes.trim().to_owned())
+                        .font(font::BODY)
+                        .color(p.text_secondary)
+                        .wrap()
+                        .selectable(true),
+                ),
+        );
+    }
+
+    body
 }
 
-fn kv_line(k: &str, v: &str, p: Palette) -> El {
+fn section(label: &str, p: Palette) -> El {
     row()
         .w_full()
-        .justify_between()
-        .gap(space::S3)
-        .child(text(k.to_owned()).font(type_::SECTION).color(p.text_muted))
-        .child(text(v.to_owned()).font(type_::BODY).color(p.text))
-}
-
-fn badge(label: &str, bg: rune::Color, fg: rune::Color) -> El {
-    el().px(space::S2)
-        .py(2.0)
-        .radius(radius::SM)
-        .fill(bg)
-        .child(text(label.to_owned()).font(type_::SECTION).color(fg))
-}
-
-fn action_btn(
-    key: &'static str,
-    label: &'static str,
-    p: Palette,
-    f: impl Fn(&mut AppState) + 'static,
-) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .h(30.0)
-        .px(space::S3)
-        .center()
-        .radius(radius::MD)
-        .fill(p.card)
-        .hover(p.card_hover)
-        .border(1.0, p.border_subtle)
-        .on_press(f)
-        .child(text(label).font(type_::LABEL).color(p.text_secondary))
+        .pt(6.0)
+        .px(4.0)
+        .child(kit::overline(label, p))
 }

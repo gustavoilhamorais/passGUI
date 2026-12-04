@@ -1,29 +1,299 @@
-use crate::app_state::{AppState, EditorModal, ModalState};
-use crate::ui::theme::Palette;
-use crate::vault::filter_and_sort_entries;
+use crate::app_state::AppState;
+use crate::ui::glyphs;
+use crate::ui::kit::{self, RADIUS, RADIUS_LG};
+use crate::ui::theme::{Palette, font};
+use crate::vault::SortMode;
 use crate::worker::WorkerRequest;
-use rune::tok::{radius, space, type_};
-use rune::{El, ScrollSpec, col, el, row, text, text_input};
+use rune::{
+    Align, Color, Cursor, El, Icon, ScrollSpec, TextEdit, col, el, icon, row, text, text_input,
+};
 
 const WINDOW_ROWS: usize = 60;
+pub const LIST_W: f32 = 330.0;
 
-pub fn list_pane(s: &AppState, p: Palette) -> El {
-    let search_bar = row()
+pub fn list_pane(s: &AppState, p: Palette, live_indices: &[usize]) -> El {
+    let title = if s.deep_search_active {
+        "Deep search".to_owned()
+    } else {
+        match &s.selected_folder {
+            Some(f) => f.rsplit('/').next().unwrap_or(f).to_owned(),
+            None => "All items".to_owned(),
+        }
+    };
+
+    let shown = if s.deep_search_active {
+        s.deep_search_results.len()
+    } else {
+        live_indices.len()
+    };
+    let subtitle = match (shown, s.deep_search_active) {
+        (1, true) => "1 match".to_owned(),
+        (n, true) => format!("{n} matches"),
+        (1, false) => "1 item".to_owned(),
+        (n, false) => format!("{n} items"),
+    };
+
+    let sort_label = match s.sort_mode {
+        SortMode::NameAsc => "A–Z",
+        SortMode::NameDesc => "Z–A",
+        SortMode::RecentlyModified => "Recent",
+    };
+
+    let header = row()
+        .key("list-header")
+        .w_full()
+        .h(52.0)
+        .gap(8.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(text(title).font(font::TITLE).color(p.text).truncate())
+                .child(text(subtitle).font(font::CAPTION).color(p.text_muted)),
+        )
+        .child(
+            row()
+                .key("sort-btn")
+                .role("button")
+                .label(format!("Sort entries ({sort_label})"))
+                .help("Change sort order")
+                .h(28.0)
+                .pl(7.0)
+                .pr(9.0)
+                .gap(5.0)
+                .center()
+                .radius(RADIUS)
+                .hover_fill(p.ghost_hover)
+                .press_fill(p.ghost_press)
+                .cursor(Cursor::Pointer)
+                .on_press(|s: &mut AppState| {
+                    s.sort_mode = s.sort_mode.next();
+                    s.list_scroll_start = 0;
+                    s.rebuild_filter();
+                })
+                .child(icon(&glyphs::SORT, 15.0).color(p.text_muted))
+                .child(text(sort_label).font(font::LABEL).color(p.text_secondary)),
+        )
+        .child({
+            let b = kit::icon_button(
+                "deep-search-btn",
+                &glyphs::GREP,
+                "Search inside entries (pass grep)",
+                p,
+            );
+            let b = if s.deep_search_active {
+                b.fill(p.accent_soft)
+            } else {
+                b
+            };
+            b.on_press(|s: &mut AppState| {
+                let q = s.search.text.trim().to_owned();
+                if q.is_empty() {
+                    s.set_toast("Type something to search inside entries", false);
+                } else {
+                    s.request(WorkerRequest::DeepSearch { query: q });
+                }
+            })
+        });
+
+    let search = search_field(&s.search, p);
+
+    let mut items = col().key("entry-items").w_full().gap(2.0);
+
+    if s.deep_search_active {
+        items = items.child(deep_search_banner(s, p));
+        if s.deep_search_results.is_empty() {
+            items = items.child(empty_list(
+                &glyphs::GREP,
+                "No matches",
+                "Nothing inside your entries matched that query.",
+                p,
+            ));
+        } else {
+            for (idx, m) in s.deep_search_results.iter().take(WINDOW_ROWS).enumerate() {
+                let path = m.path.clone();
+                let is_selected = s.selected_path.as_deref() == Some(path.as_str());
+                let name = m.path.rsplit('/').next().unwrap_or(&m.path);
+                items = items.child(
+                    row_shell(format!("grep:{idx}:{}", m.path), is_selected, p)
+                        .label(format!("Open {}", m.path))
+                        .on_press(move |s: &mut AppState| s.select_entry(path.clone()))
+                        .child(kit::avatar(name, 34.0, p))
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(2.0)
+                                .child(
+                                    text(m.path.clone())
+                                        .font(font::BODY_STRONG)
+                                        .color(p.text)
+                                        .truncate(),
+                                )
+                                .child(
+                                    text(m.snippet.clone())
+                                        .font(font::MONO_SMALL)
+                                        .color(p.text_muted)
+                                        .truncate(),
+                                ),
+                        ),
+                );
+            }
+        }
+    } else if live_indices.is_empty() {
+        items = items.child(if s.entries.is_empty() {
+            empty_list(
+                &glyphs::LAYERS,
+                "Your vault is empty",
+                "Create your first item with New item or Ctrl+N.",
+                p,
+            )
+        } else {
+            empty_list(
+                &glyphs::SEARCH,
+                "No matches",
+                "Try another name, or search inside entries with pass grep.",
+                p,
+            )
+        });
+    } else {
+        let total = live_indices.len();
+        let start = s.list_scroll_start.min(total.saturating_sub(1));
+        let end = (start + WINDOW_ROWS).min(total);
+
+        if start > 0 {
+            items = items.child(pager(
+                "page-prev",
+                &glyphs::CHEVRON_UP,
+                &format!("Show previous {}", start.min(WINDOW_ROWS)),
+                p,
+                |s| s.list_scroll_start = s.list_scroll_start.saturating_sub(WINDOW_ROWS),
+            ));
+        }
+
+        for &entry_idx in &live_indices[start..end] {
+            let entry = &s.entries[entry_idx];
+            let is_selected = s.selected_path.as_deref() == Some(entry.path.as_str());
+            let select_path = entry.path.clone();
+            let copy_path = entry.path.clone();
+            let folder = if entry.folder.is_empty() {
+                "Root".to_owned()
+            } else {
+                entry.folder.replace('/', " / ")
+            };
+
+            let quick_copy = kit::icon_button_sized(
+                format!("quick-copy:{}", entry.path),
+                &glyphs::COPY,
+                &format!("Copy password for {}", entry.name),
+                28.0,
+                p,
+            )
+            .group_opacity(if is_selected { 1.0 } else { 0.0 }, 1.0)
+            .on_press(move |s: &mut AppState| {
+                s.request(WorkerRequest::QuickCopyPassword {
+                    path: copy_path.clone(),
+                });
+            });
+
+            items = items.child(
+                row_shell(format!("entry:{}", entry.path), is_selected, p)
+                    .label(format!("Select {}", entry.path))
+                    .on_press(move |s: &mut AppState| s.select_entry(select_path.clone()))
+                    .child(kit::avatar(&entry.name, 34.0, p))
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text(entry.name.clone())
+                                    .font(font::BODY_STRONG)
+                                    .color(p.text)
+                                    .truncate(),
+                            )
+                            .child(
+                                text(folder)
+                                    .font(font::CAPTION)
+                                    .color(if is_selected {
+                                        p.text_secondary
+                                    } else {
+                                        p.text_muted
+                                    })
+                                    .truncate(),
+                            ),
+                    )
+                    .child(quick_copy),
+            );
+        }
+
+        if end < total {
+            let remaining = total - end;
+            items = items.child(pager(
+                "page-next",
+                &glyphs::CHEVRON_DOWN,
+                &format!("Show {} more", remaining.min(WINDOW_ROWS)),
+                p,
+                move |s| {
+                    s.list_scroll_start =
+                        (s.list_scroll_start + WINDOW_ROWS).min(total.saturating_sub(1));
+                },
+            ));
+        }
+    }
+
+    col()
+        .key("list-pane")
+        .w(LIST_W)
+        .h_full()
+        .px(12.0)
+        .pt(8.0)
+        .gap(8.0)
+        .fill(p.list_bg)
+        .border_sides([0.0, 1.0, 0.0, 0.0], p.border_subtle)
+        .child(header)
+        .child(search)
+        .child(
+            col()
+                .key("entry-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .pt(4.0)
+                .pb(12.0)
+                .scroll(ScrollSpec::default())
+                .child(items),
+        )
+}
+
+fn search_field(edit: &TextEdit, p: Palette) -> El {
+    let empty = edit.text.is_empty();
+    let mut bar = row()
         .key("search-bar")
         .w_full()
-        .h(34.0)
-        .px(space::S2)
-        .gap(space::S2)
+        .h(36.0)
+        .pl(11.0)
+        .pr(6.0)
+        .gap(8.0)
         .center_y()
-        .radius(radius::MD)
+        .radius(RADIUS)
         .fill(p.input_bg)
         .border(1.0, p.border)
+        .hover_border(p.text_faint)
+        .focus_within_ring(1.5, 0.0, p.accent)
+        .cursor(Cursor::Text)
+        .child(icon(&glyphs::SEARCH, 16.0).color(p.text_muted))
         .child(
-            text_input(&s.search, type_::BODY)
+            text_input(edit, font::BODY)
                 .key("search-input")
                 .label("Search vault")
-                .placeholder("Search vault... (Ctrl+K)", p.text_muted)
+                .placeholder("Search vault", p.text_faint)
                 .color(p.text)
+                .caret_color(p.accent)
+                .selection_color(p.accent_soft)
+                .no_focus_ring()
                 .grow(1.0)
                 .on_edit(|s: &mut AppState| &mut s.search)
                 .on_submit(|s: &mut AppState, _tx| {
@@ -37,254 +307,107 @@ pub fn list_pane(s: &AppState, p: Palette) -> El {
                     }
                 }),
         );
-
-    let toolbar = row()
-        .key("list-toolbar")
-        .w_full()
-        .gap(space::S2)
-        .center_y()
-        .child(
-            row()
-                .key("new-entry-btn")
-                .role("button")
-                .label("New Entry")
-                .h(30.0)
-                .px(space::S3)
-                .center()
-                .radius(radius::MD)
-                .fill(p.accent)
-                .hover(p.accent_hover)
-                .on_press(|s: &mut AppState| {
-                    let modal = EditorModal::new_entry(s.selected_folder.as_deref());
-                    s.modal = Some(ModalState::Editor(Box::new(modal)));
-                })
-                .child(text("+ New").font(type_::LABEL).color(p.accent_text)),
-        )
-        .child(
-            row()
-                .key("sort-btn")
-                .role("button")
-                .label("Sort Entries")
-                .h(30.0)
-                .px(space::S2)
-                .center()
-                .radius(radius::MD)
-                .fill(p.card)
-                .hover(p.card_hover)
-                .border(1.0, p.border_subtle)
-                .on_press(|s: &mut AppState| {
-                    s.sort_mode = s.sort_mode.next();
-                    s.rebuild_filter();
-                })
-                .child(
-                    text(format!("Sort: {}", s.sort_mode.label()))
-                        .font(type_::SECTION)
-                        .color(p.text_secondary),
-                ),
-        )
-        .child(
-            row()
-                .key("deep-search-btn")
-                .role("button")
-                .label("Deep Search")
-                .h(30.0)
-                .px(space::S2)
-                .center()
-                .radius(radius::MD)
-                .fill(if s.deep_search_active {
-                    p.accent_soft
-                } else {
-                    p.card
-                })
-                .hover(p.card_hover)
-                .border(1.0, p.border_subtle)
-                .on_press(|s: &mut AppState| {
-                    let q = s.search.text.trim().to_owned();
-                    if q.is_empty() {
-                        s.set_toast("Type a query to run pass grep", false);
-                    } else {
-                        s.request(WorkerRequest::DeepSearch { query: q });
-                    }
-                })
-                .child(
-                    text("Grep")
-                        .font(type_::SECTION)
-                        .color(if s.deep_search_active {
-                            p.accent
-                        } else {
-                            p.text_secondary
-                        }),
-                ),
-        );
-
-    let mut items_col = col().key("entry-items").w_full().gap(4.0);
-
-    if s.deep_search_active {
-        if s.deep_search_results.is_empty() {
-            items_col = items_col.child(empty_list_msg("No deep search matches.", p));
-        } else {
-            for (idx, m) in s.deep_search_results.iter().take(WINDOW_ROWS).enumerate() {
-                let path = m.path.clone();
-                let is_selected = s.selected_path.as_deref() == Some(path.as_str());
-                items_col = items_col.child(
-                    col()
-                        .key(format!("grep:{idx}:{}", m.path))
-                        .role("button")
-                        .label(format!("Open {}", m.path))
-                        .w_full()
-                        .px(space::S3)
-                        .py(space::S2)
-                        .gap(2.0)
-                        .radius(radius::MD)
-                        .fill(if is_selected { p.card_selected } else { p.card })
-                        .hover(if is_selected { p.card_selected } else { p.card_hover })
-                        .border(1.0, if is_selected { p.accent } else { p.border_subtle })
-                        .on_press(move |s: &mut AppState| s.select_entry(path.clone()))
-                        .child(text(&m.path).font(type_::LABEL).color(p.text))
-                        .child(text(&m.snippet).font(type_::SECTION).color(p.text_muted)),
-                );
-            }
-        }
+    bar = if empty {
+        bar.child(kit::shortcut(&["Ctrl", "K"], p))
     } else {
-        let live_indices = filter_and_sort_entries(
-            &s.entries,
-            s.selected_folder.as_deref(),
-            &s.search.text,
-            s.sort_mode,
-        );
-        if live_indices.is_empty() {
-            items_col = items_col.child(empty_list_msg("No entries match your filter.", p));
-        } else {
-            let total = live_indices.len();
-            let start = s.list_scroll_start.min(total.saturating_sub(1));
-            let end = (start + WINDOW_ROWS).min(total);
+        bar.child(
+            kit::icon_button_sized("search-clear-btn", &glyphs::CLOSE, "Clear search", 24.0, p)
+                .on_press(|s: &mut AppState| {
+                    s.search = TextEdit::new("");
+                    s.list_scroll_start = 0;
+                    s.rebuild_filter();
+                }),
+        )
+    };
+    bar
+}
 
-            if start > 0 {
-                items_col = items_col.child(pager_btn("page-prev", "Show previous entries", p, |s| {
-                    s.list_scroll_start = s.list_scroll_start.saturating_sub(WINDOW_ROWS);
-                }));
-            }
-
-            for &entry_idx in &live_indices[start..end] {
-            let entry = &s.entries[entry_idx];
-            let is_selected = s.selected_path.as_deref() == Some(entry.path.as_str());
-            let select_path = entry.path.clone();
-            let copy_path = entry.path.clone();
-            let initial = entry
-                .name
-                .chars()
-                .next()
-                .unwrap_or('?')
-                .to_ascii_uppercase()
-                .to_string();
-
-            let avatar = el()
-                .size(30.0, 30.0)
-                .radius(radius::MD)
-                .center()
-                .fill(if is_selected { p.accent } else { p.accent_soft })
-                .child(
-                    text(initial)
-                        .font(type_::LABEL)
-                        .color(if is_selected { p.accent_text } else { p.accent }),
-                );
-
-            let row_card = row()
-                .key(format!("entry:{}", entry.path))
-                .role("button")
-                .label(format!("Select {}", entry.path))
-                .w_full()
-                .px(space::S2)
-                .py(space::S2)
-                .gap(space::S2)
-                .center_y()
-                .radius(radius::MD)
-                .fill(if is_selected { p.card_selected } else { p.card })
-                .hover(if is_selected { p.card_selected } else { p.card_hover })
-                .border(1.0, if is_selected { p.accent } else { p.border_subtle })
-                .on_press(move |s: &mut AppState| s.select_entry(select_path.clone()))
-                .child(avatar)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .gap(1.0)
-                        .child(text(&entry.name).font(type_::LABEL).color(p.text))
-                        .child(
-                            text(if entry.folder.is_empty() {
-                                "root"
-                            } else {
-                                &entry.folder
-                            })
-                            .font(type_::SECTION)
-                            .color(p.text_muted),
-                        ),
-                )
-                .child(
-                    row()
-                        .key(format!("quick-copy:{}", entry.path))
-                        .role("button")
-                        .label(format!("Copy password for {}", entry.name))
-                        .h(24.0)
-                        .px(space::S2)
-                        .center()
-                        .radius(radius::SM)
-                        .fill(p.input_bg)
-                        .hover(p.accent_soft)
-                        .border(1.0, p.border_subtle)
-                        .on_press(move |s: &mut AppState| {
-                            s.request(WorkerRequest::QuickCopyPassword {
-                                path: copy_path.clone(),
-                            });
-                        })
-                        .child(text("Copy").font(type_::SECTION).color(p.text_secondary)),
-                );
-
-            items_col = items_col.child(row_card);
-        }
-
-            if end < total {
-                let remaining = total - end;
-                items_col = items_col.child(pager_btn(
-                    "page-next",
-                    &format!("Show next ({remaining} more)"),
-                    p,
-                    move |s| {
-                        s.list_scroll_start = (s.list_scroll_start + WINDOW_ROWS).min(total.saturating_sub(1));
-                    },
-                ));
-            }
-        }
+fn row_shell(key: String, selected: bool, p: Palette) -> El {
+    let r = row()
+        .key(key)
+        .role("button")
+        .checked(selected)
+        .w_full()
+        .h(54.0)
+        .pl(10.0)
+        .pr(8.0)
+        .gap(12.0)
+        .center_y()
+        .radius(RADIUS_LG)
+        .cursor(Cursor::Pointer)
+        .hover_group();
+    if selected {
+        r.fill(p.card_selected)
+    } else {
+        r.fill(Color::TRANSPARENT).hover_fill(p.ghost_hover)
     }
+}
 
-    col()
-        .key("list-pane")
-        .w(310.0)
-        .h_full()
-        .px(space::S3)
-        .py(space::S3)
-        .gap(space::S2)
-        .fill(p.list_bg)
-        .child(search_bar)
-        .child(toolbar)
+fn deep_search_banner(s: &AppState, p: Palette) -> El {
+    row()
+        .key("deep-search-banner")
+        .w_full()
+        .mb(6.0)
+        .pl(10.0)
+        .pr(4.0)
+        .py(4.0)
+        .gap(8.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(p.accent_soft)
+        .child(icon(&glyphs::GREP, 15.0).color(p.accent_fg))
         .child(
-            col()
-                .key("entry-scroll")
-                .w_full()
+            text(format!("pass grep “{}”", s.search.text.trim()))
+                .font(font::LABEL)
+                .color(p.text)
                 .grow(1.0)
-                .scroll(ScrollSpec::default())
-                .child(items_col),
+                .truncate(),
+        )
+        .child(
+            kit::icon_button_sized(
+                "deep-search-exit",
+                &glyphs::CLOSE,
+                "Exit deep search",
+                26.0,
+                p,
+            )
+            .on_press(|s: &mut AppState| {
+                s.deep_search_active = false;
+                s.rebuild_filter();
+            }),
         )
 }
 
-fn empty_list_msg(msg: &str, p: Palette) -> El {
-    el().w_full()
-        .py(space::S6)
-        .center()
-        .child(text(msg).font(type_::BODY).color(p.text_muted))
+fn empty_list(glyph: &'static Icon, title: &str, hint: &str, p: Palette) -> El {
+    col()
+        .key("list-empty")
+        .w_full()
+        .pt(48.0)
+        .px(16.0)
+        .gap(10.0)
+        .items_center()
+        .child(
+            el().size(44.0, 44.0)
+                .radius(RADIUS_LG)
+                .center()
+                .fill(p.card)
+                .border(1.0, p.border_subtle)
+                .child(icon(glyph, 20.0).color(p.text_muted)),
+        )
+        .child(text(title.to_owned()).font(font::HEADING).color(p.text))
+        .child(
+            text(hint.to_owned())
+                .font(font::CAPTION)
+                .color(p.text_muted)
+                .wrap()
+                .align(Align::Center)
+                .max_w(220.0),
+        )
 }
 
-fn pager_btn(
+fn pager(
     key: &'static str,
+    glyph: &'static Icon,
     label: &str,
     p: Palette,
     f: impl Fn(&mut AppState) + 'static,
@@ -294,11 +417,20 @@ fn pager_btn(
         .role("button")
         .label(label.to_owned())
         .w_full()
-        .h(30.0)
+        .h(32.0)
+        .mt(4.0)
+        .mb(4.0)
+        .gap(6.0)
         .center()
-        .radius(radius::MD)
-        .fill(p.accent_soft)
-        .hover(p.card_selected)
+        .radius(RADIUS)
+        .border(1.0, p.border_subtle)
+        .hover_fill(p.ghost_hover)
+        .cursor(Cursor::Pointer)
         .on_press(f)
-        .child(text(label.to_owned()).font(type_::SECTION).color(p.accent))
+        .child(icon(glyph, 14.0).color(p.text_muted))
+        .child(
+            text(label.to_owned())
+                .font(font::LABEL)
+                .color(p.text_secondary),
+        )
 }

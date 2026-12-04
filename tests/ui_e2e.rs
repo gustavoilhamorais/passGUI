@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use passgui::app_state::{AppState, GeneratorMode, ModalState};
+use passgui::config::ThemeMode;
 use passgui::ui::view;
 use passgui::vault::PassBackend;
 use rune::{Env, Runtime};
@@ -149,12 +150,13 @@ fn headless_ui_full_e2e_flow() {
     tap(&mut rt, "gen-close-btn");
     assert!(rt.state.modal.is_none());
 
-    // 8. Open Settings modal, cycle theme, close.
+    // 8. Open Settings modal, pick themes explicitly, close.
     tap(&mut rt, "open-settings-btn");
     assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
-    let before_theme = rt.state.config.theme;
-    tap(&mut rt, "settings-theme-btn");
-    assert_eq!(rt.state.config.theme, before_theme.next());
+    tap(&mut rt, "settings-theme-light");
+    assert_eq!(rt.state.config.theme, ThemeMode::Light);
+    tap(&mut rt, "settings-theme-dark");
+    assert_eq!(rt.state.config.theme, ThemeMode::Dark);
     tap(&mut rt, "settings-close-btn");
     assert!(rt.state.modal.is_none());
 
