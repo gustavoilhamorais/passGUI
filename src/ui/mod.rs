@@ -5,6 +5,7 @@ pub mod kit;
 pub mod list_pane;
 pub mod modals;
 pub mod sidebar;
+pub mod splash;
 pub mod theme;
 
 use crate::app_state::{AppState, EditorModal, GeneratorModal, ModalState};
@@ -56,6 +57,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if let Some(overlay) = modals::modal_overlay(s, p, cx.window_size().1) {
         root = root.child(overlay);
+    }
+    if let Some(splash) = splash::splash_layer(s, p) {
+        root = root.child(splash);
     }
 
     root

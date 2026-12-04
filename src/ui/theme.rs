@@ -176,4 +176,5 @@ pub mod font {
         .family(Family::SystemMono)
         .tracking(1.5);
     pub const WORDMARK: TextStyle = TextStyle::new(16.5, 600.0).tracking(-0.3);
+    pub const SPLASH_WORDMARK: TextStyle = TextStyle::new(34.0, 600.0).tracking(-0.7);
 }

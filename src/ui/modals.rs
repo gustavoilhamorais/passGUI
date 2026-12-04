@@ -936,6 +936,18 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                 ))
                 .child(el().w_full().h(1.0).fill(p.divider))
                 .child(switch_row(
+                    "settings-start-bg-btn",
+                    "Start in the background",
+                    "Launch hidden in the tray instead of opening this window",
+                    s.config.start_in_background,
+                    p,
+                    |s| {
+                        s.config.start_in_background = !s.config.start_in_background;
+                        let _ = s.config.save();
+                    },
+                ))
+                .child(el().w_full().h(1.0).fill(p.divider))
+                .child(switch_row(
                     "settings-lock-close-btn",
                     "Lock when the window closes",
                     "Wipes decrypted secrets from memory",

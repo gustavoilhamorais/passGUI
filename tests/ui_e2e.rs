@@ -2,6 +2,7 @@
 
 use passgui::app_state::{AppState, GeneratorMode, ModalState};
 use passgui::config::ThemeMode;
+use passgui::ui::splash::{self, SPLASH_SECS};
 use passgui::ui::view;
 use passgui::vault::PassBackend;
 use rune::{Env, Runtime};
@@ -102,6 +103,33 @@ fn demo_runtime_with(state: AppState) -> Runtime<AppState> {
     let mut rt = Runtime::new(state, view, (1080.0, 680.0), env);
     rt.frame(0.0);
     rt
+}
+
+/// The launch splash covers the window; a press skips it without reaching the UI behind, and
+/// otherwise it holds for `SPLASH_SECS` from its first poll.
+#[test]
+fn splash_covers_the_window_until_skipped_or_timed_out() {
+    let mut state = AppState::demo(true);
+    state.splash = true;
+    let mut rt = demo_runtime_with(state);
+    assert!(rt.find("splash").is_some());
+
+    tap(&mut rt, "folder:work");
+    assert!(!rt.state.splash, "a press should skip the splash");
+    assert_eq!(
+        rt.state.selected_folder, None,
+        "splash press reached the sidebar"
+    );
+
+    let mut s = AppState::demo(true);
+    assert_eq!(splash::remaining(&mut s, 0.0), None);
+    s.splash = true;
+    assert_eq!(splash::remaining(&mut s, 10.0), Some(SPLASH_SECS));
+    assert_eq!(splash::remaining(&mut s, 10.5), Some(SPLASH_SECS - 0.5));
+    assert_eq!(
+        splash::remaining(&mut s, 10.0 + SPLASH_SECS + 1.0),
+        Some(0.0)
+    );
 }
 
 /// While a modal is open, presses on its card or on the dimmed backdrop must never reach the
@@ -238,6 +266,11 @@ fn headless_ui_full_e2e_flow() {
     assert_eq!(rt.state.config.theme, ThemeMode::Light);
     tap(&mut rt, "settings-theme-dark");
     assert_eq!(rt.state.config.theme, ThemeMode::Dark);
+    assert!(!rt.state.config.start_in_background);
+    tap(&mut rt, "settings-start-bg-btn");
+    assert!(rt.state.config.start_in_background);
+    tap(&mut rt, "settings-start-bg-btn");
+    assert!(!rt.state.config.start_in_background);
     tap(&mut rt, "settings-close-btn");
     assert!(rt.state.modal.is_none());
 

@@ -19,7 +19,7 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
 - **Background Mode & Topbar Tray Icon**:
   - Closing the window hides passGUI to the Linux StatusNotifierItem topbar tray and **releases the GPU device** (`release_gpu_when_closed()`) for minimal idle RAM/CPU.
   - Tray menu: Open, Quick Search, Generate & Copy Password, Recent Entries quick-copy, Clear Clipboard, Lock Vault (flushes `gpg-agent`), Sync Vault, Settings, Quit.
-  - Start directly in background with `passgui --background`.
+  - Start hidden in the tray with the **Start in the background** setting, or once with `passgui --background`. Windowed launches open with a short animated splash (click or press any key to skip).
 
 ## Keyboard Shortcuts
 

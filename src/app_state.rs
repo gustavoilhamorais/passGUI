@@ -178,6 +178,10 @@ pub struct AppState {
     pub focus_search_pending: bool,
     pub worker: Option<VaultWorker>,
     pub sync_backend: Option<PassBackend>,
+    /// The launch splash is covering the window (windowed launches only).
+    pub splash: bool,
+    /// Frame time of the splash's first poll, which starts its clock.
+    pub splash_t0: Option<f64>,
 }
 
 impl AppState {
@@ -214,6 +218,8 @@ impl AppState {
             focus_search_pending: false,
             worker,
             sync_backend,
+            splash: false,
+            splash_t0: None,
         };
         state.request(WorkerRequest::RefreshVault);
         state
@@ -293,6 +299,8 @@ impl AppState {
             focus_search_pending: false,
             worker: None,
             sync_backend: None,
+            splash: false,
+            splash_t0: None,
         }
     }
 
@@ -302,6 +310,11 @@ impl AppState {
             ThemeMode::Dark => true,
             ThemeMode::Light => false,
         }
+    }
+
+    pub fn dismiss_splash(&mut self) {
+        self.splash = false;
+        self.splash_t0 = None;
     }
 
     pub fn touch(&mut self) {

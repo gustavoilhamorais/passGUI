@@ -37,6 +37,8 @@ pub struct AppConfig {
     pub auto_lock_secs: u64,
     pub lock_on_close: bool,
     pub close_to_tray: bool,
+    /// Launch hidden in the tray instead of opening the window.
+    pub start_in_background: bool,
     pub password_defaults: PasswordOptions,
     pub passphrase_defaults: PassphraseOptions,
     /// Relative entry paths only (never secrets).
@@ -51,6 +53,7 @@ impl Default for AppConfig {
             auto_lock_secs: 300,
             lock_on_close: true,
             close_to_tray: true,
+            start_in_background: false,
             password_defaults: PasswordOptions::default(),
             passphrase_defaults: PassphraseOptions::default(),
             recent_entries: Vec::new(),

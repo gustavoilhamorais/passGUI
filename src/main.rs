@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 
 use passgui::app_state::{AppState, EditorModal, GeneratorModal, ModalState};
+use passgui::config::AppConfig;
 use passgui::tray::{build_tray_menu, start_tray};
 use passgui::ui::icons::{export_hicolor_icons, tray_icon};
-use passgui::ui::{on_key, view};
+use passgui::ui::{on_key, splash, view};
 use passgui::vault::PassBackend;
 use passgui::worker::VaultWorker;
 use rune::{App, AppSpec, Tx};
@@ -14,6 +15,8 @@ use std::time::Duration;
 
 static STARTUP_BACKEND: OnceLock<PassBackend> = OnceLock::new();
 static WAKE_SLOT: OnceLock<Arc<Mutex<Option<rune::AppHandle<AppState>>>>> = OnceLock::new();
+/// Set before `App::run` (which calls `init_state`) when the launch opens the window.
+static SHOW_SPLASH: AtomicBool = AtomicBool::new(false);
 
 fn init_state() -> AppState {
     let backend = STARTUP_BACKEND
@@ -30,7 +33,9 @@ fn init_state() -> AppState {
             });
         }
     });
-    AppState::new(backend, Some(worker))
+    let mut state = AppState::new(backend, Some(worker));
+    state.splash = SHOW_SPLASH.load(Ordering::Relaxed);
+    state
 }
 
 fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
@@ -59,7 +64,7 @@ fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
                 println!(
                     "passGUI — Ultra-lightweight native GUI for pass CLI\n\n\
                      USAGE:\n  passgui [OPTIONS]\n\n\
-                     OPTIONS:\n  --background, --minimized   Start minimized to topbar tray\n  \
+                     OPTIONS:\n  --background, --minimized   Start hidden in the tray (also a setting)\n  \
                      --store <PATH>              Override PASSWORD_STORE_DIR\n  \
                      --export-icons <DIR>        Export PNG/SVG hicolor icons for packaging\n  \
                      -h, --help                  Show this help message"
@@ -147,6 +152,10 @@ fn main() {
                 *s = AppState::demo(true);
                 s.modal = Some(ModalState::Settings);
             }),
+            ("splash", |s| {
+                *s = AppState::demo(true);
+                s.splash = true;
+            }),
             ("editor", |s| {
                 *s = AppState::demo(true);
                 s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_entry(Some(
@@ -155,28 +164,37 @@ fn main() {
             }),
         ],
         on_key: Some(on_key),
+        poll: Some(splash::poll),
         ..AppSpec::new("passGUI", (1160.0, 720.0), init_state, view)
     })
     .keep_running()
     .release_gpu_when_closed()
     .on_close(on_close);
 
-    if start_background && !headless {
-        app = app.windowless();
-    }
-
     let handle = app.handle();
     if let Ok(mut guard) = wake_slot.lock() {
         *guard = Some(handle.clone());
     }
 
-    let tray_slot: Arc<Mutex<Option<rune::Tray>>> = Arc::new(Mutex::new(if !headless {
-        let initial_cfg = passgui::config::AppConfig::load();
+    let initial_cfg = AppConfig::load();
+    let tray = if !headless {
         let has_git = backend.git_status().is_repo;
         start_tray(handle.clone(), &initial_cfg.recent_entries, has_git)
     } else {
         None
-    }));
+    };
+
+    // Starting hidden needs the tray icon to bring the window back; without one, open it.
+    let wants_background = !headless && (start_background || initial_cfg.start_in_background);
+    let start_hidden = wants_background && tray.is_some();
+    if start_hidden {
+        app = app.windowless();
+    } else if wants_background {
+        eprintln!("passgui: no system tray, so opening the window instead of starting hidden");
+    }
+    SHOW_SPLASH.store(!headless && !start_hidden, Ordering::Relaxed);
+
+    let tray_slot: Arc<Mutex<Option<rune::Tray>>> = Arc::new(Mutex::new(tray));
 
     // Low-power 1s timer thread that only triggers a UI update when TOTP / clipboard / auto-lock needs it,
     // and keeps the topbar tray icon badge + menu in sync with recent entries and clipboard state.
