@@ -1,0 +1,60 @@
+[package]
+name = "passgui"
+version = "0.1.0"
+edition = "2024"
+license = "Unlicense"
+description = "Ultra-lightweight native GUI for the standard unix pass CLI password manager, built with Rune"
+keywords = ["pass", "password-manager", "gpg", "gui", "rune"]
+categories = ["gui", "cryptography", "command-line-utilities"]
+
+[lib]
+name = "passgui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "passgui"
+path = "src/main.rs"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "png", "svg", "wayland-csd-title", "x11"] }
+zeroize = { version = "1.8", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+resvg = { version = "0.45", default-features = false }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+getrandom = "0.3"
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+opt-level = "s"
