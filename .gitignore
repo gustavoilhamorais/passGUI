@@ -1,0 +1,7 @@
+/target
+/dist
+*.deb
+*.AppImage
+.DS_Store
+Cargo.lock.bak
+*.log
