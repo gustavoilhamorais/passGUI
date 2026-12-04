@@ -14,6 +14,10 @@
     </p>
   </description>
   <launchable type="desktop-id">passgui.desktop</launchable>
+  <branding>
+    <color type="primary" scheme_preference="light">#f2c46a</color>
+    <color type="primary" scheme_preference="dark">#1b2130</color>
+  </branding>
   <categories>
     <category>Utility</category>
     <category>Security</category>

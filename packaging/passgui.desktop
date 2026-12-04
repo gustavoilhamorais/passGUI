@@ -9,4 +9,4 @@ Terminal=false
 Categories=Utility;Security;
 Keywords=pass;password;gpg;vault;totp;2fa;
 StartupNotify=true
-StartupWMClass=passGUI
+StartupWMClass=passgui

@@ -1,10 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44">
-  <path d="M22 4 L36 9.5 V21 C36 29.8 30 36.2 22 39.5 C14 36.2 8 29.8 8 21 V9.5 Z"
-        fill="#ECEAF6" fill-opacity="0.16" stroke="#F4F3FA" stroke-width="2.6" stroke-linejoin="round"/>
-  <path d="M17.5 20 V17 C17.5 14.5 19.5 12.5 22 12.5 C24.5 12.5 26.5 14.5 26.5 17 V20"
-        fill="none" stroke="#F4F3FA" stroke-width="2.6" stroke-linecap="round"/>
-  <rect x="14.5" y="19.5" width="15" height="12.5" rx="3" fill="#F4F3FA"/>
-  <circle cx="22" cy="24.8" r="2.1" fill="#1C1838"/>
-  <rect x="20.9" y="25.5" width="2.2" height="4" rx="1" fill="#1C1838"/>
-  <circle cx="34.5" cy="34.5" r="6.5" fill="#34D399" stroke="#18152E" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- passGUI mark with a mint badge: a secret is on the clipboard and will auto-clear. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A3346"/>
+      <stop offset="1" stop-color="#0E121B"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE3A3"/>
+      <stop offset="0.45" stop-color="#F0BC58"/>
+      <stop offset="1" stop-color="#C98A2B"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#tile)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1"/>
+  <g transform="translate(30 32) scale(0.15) translate(-256 -256)">
+    <path fill="url(#brass)" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/>
+  </g>
+  <circle cx="51" cy="13" r="10" fill="#3FDDA0" stroke="#0E121B" stroke-width="3.5"/>
 </svg>
