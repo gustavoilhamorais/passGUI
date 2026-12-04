@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=passGUI
+GenericName=Password Manager
+Comment=Ultra-lightweight native GUI for the standard unix pass CLI vault
+Exec=passgui %U
+Icon=passgui
+Terminal=false
+Categories=Utility;Security;
+Keywords=pass;password;gpg;vault;totp;2fa;
+StartupNotify=true
+StartupWMClass=passGUI

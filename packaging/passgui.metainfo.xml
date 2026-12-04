@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.passgui</id>
+  <metadata_license>Unlicense</metadata_license>
+  <project_license>Unlicense</project_license>
+  <name>passGUI</name>
+  <summary>Ultra-lightweight native GUI for the standard unix pass CLI password manager</summary>
+  <description>
+    <p>
+      passGUI is a fast, low-memory native Linux GUI for the standard unix pass CLI password vault,
+      built in Rust with Rune. It provides structured login, card, SSH key, and note views, live TOTP
+      2FA codes, a CSPRNG password and passphrase generator, auto-clearing secret clipboard, git sync,
+      and background execution with a topbar system tray menu.
+    </p>
+  </description>
+  <launchable type="desktop-id">passgui.desktop</launchable>
+  <categories>
+    <category>Utility</category>
+    <category>Security</category>
+  </categories>
+</component>
