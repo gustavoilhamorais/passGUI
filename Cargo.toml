@@ -29,6 +29,12 @@ sha2 = "0.10"
 # Secret Service (desktop keyring) lookups; Rune already builds zbus with async-io.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
+# macOS: draw with Rune's native Metal backend (the default for Mac apps; without this feature a
+# `default-features = false` build falls back to wgpu). Cargo merges these features into the
+# `rune` dependency above; the Linux-only features there have no effect on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["metal-backend"] }
+
 [dev-dependencies]
 tempfile = "3"
 

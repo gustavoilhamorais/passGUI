@@ -3,7 +3,7 @@
 use passgui::app_state::{AppState, EditorModal, GeneratorModal, LockScreen, ModalState};
 use passgui::config::AppConfig;
 use passgui::tray::{build_tray_menu, start_tray};
-use passgui::ui::icons::{export_hicolor_icons, tray_icon};
+use passgui::ui::icons::{export_hicolor_icons, export_macos_iconset, tray_icon};
 use passgui::ui::{DEFAULT_WINDOW, MAX_WINDOW, MIN_WINDOW, on_key, poll, view};
 use passgui::unlock::UnlockMode;
 use passgui::vault::PassBackend;
@@ -44,11 +44,19 @@ fn init_state() -> AppState {
     state
 }
 
-fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
+struct Cli {
+    background: bool,
+    store: Option<PathBuf>,
+    export_icons: Option<PathBuf>,
+    export_iconset: Option<PathBuf>,
+}
+
+fn parse_cli() -> Cli {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut background = false;
     let mut store: Option<PathBuf> = None;
     let mut export_icons: Option<PathBuf> = None;
+    let mut export_iconset: Option<PathBuf> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -66,6 +74,12 @@ fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
                     i += 1;
                 }
             }
+            "--export-iconset" => {
+                if let Some(v) = args.get(i + 1) {
+                    export_iconset = Some(PathBuf::from(v));
+                    i += 1;
+                }
+            }
             "--help" | "-h" => {
                 println!(
                     "passGUI — Ultra-lightweight native GUI for pass CLI\n\n\
@@ -73,6 +87,7 @@ fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
                      OPTIONS:\n  --background, --minimized   Start hidden in the tray (also a setting)\n  \
                      --store <PATH>              Override PASSWORD_STORE_DIR\n  \
                      --export-icons <DIR>        Export PNG/SVG hicolor icons for packaging\n  \
+                     --export-iconset <DIR>      Export a macOS .iconset (for iconutil) for packaging\n  \
                      -h, --help                  Show this help message"
                 );
                 std::process::exit(0);
@@ -81,7 +96,12 @@ fn parse_cli() -> (bool, Option<PathBuf>, Option<PathBuf>) {
         }
         i += 1;
     }
-    (background, store, export_icons)
+    Cli {
+        background,
+        store,
+        export_icons,
+        export_iconset,
+    }
 }
 
 fn is_headless_invocation() -> bool {
@@ -109,7 +129,20 @@ fn on_close(s: &mut AppState, tx: &mut Tx) {
 }
 
 fn main() {
-    let (start_background, store_override, export_icons_dir) = parse_cli();
+    let Cli {
+        background: start_background,
+        store: store_override,
+        export_icons: export_icons_dir,
+        export_iconset: export_iconset_dir,
+    } = parse_cli();
+
+    if let Some(dir) = export_iconset_dir {
+        if let Err(err) = export_macos_iconset(&dir) {
+            eprintln!("passgui: failed to export iconset: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
 
     if let Some(dir) = export_icons_dir {
         if let Err(err) = export_hicolor_icons(&dir) {
@@ -226,24 +259,45 @@ fn main() {
     }
 
     let initial_cfg = AppConfig::load();
-    let tray = if !headless {
+    let tray_slot: Arc<Mutex<Option<rune::Tray>>> = Arc::new(Mutex::new(None));
+    // Whether a tray icon will exist to bring the window back.
+    let has_tray = if headless {
+        false
+    } else if cfg!(target_os = "macos") {
+        // `NSStatusItem` needs AppKit's window-server connection, which exists only once the
+        // event loop runs: creating it before `app.run()` aborts in `CGSConnectionByID`. So
+        // create it from an `update` closure, which runs on the main thread inside the loop.
+        // The macOS menu bar always hosts status items, so the tray is known to be there.
         let has_git = backend.git_status().is_repo;
-        start_tray(handle.clone(), &initial_cfg.recent_entries, has_git)
+        let recent = initial_cfg.recent_entries.clone();
+        let tray_handle = handle.clone();
+        let slot = tray_slot.clone();
+        handle.update(move |_, _| {
+            let tray = start_tray(tray_handle, &recent, has_git);
+            if let Ok(mut guard) = slot.lock() {
+                *guard = tray;
+            }
+        });
+        true
     } else {
-        None
+        let has_git = backend.git_status().is_repo;
+        let tray = start_tray(handle.clone(), &initial_cfg.recent_entries, has_git);
+        let has_tray = tray.is_some();
+        if let Ok(mut guard) = tray_slot.lock() {
+            *guard = tray;
+        }
+        has_tray
     };
 
     // Starting hidden needs the tray icon to bring the window back; without one, open it.
     let wants_background = !headless && (start_background || initial_cfg.start_in_background);
-    let start_hidden = wants_background && tray.is_some();
+    let start_hidden = wants_background && has_tray;
     if start_hidden {
         app = app.windowless();
     } else if wants_background {
         eprintln!("passgui: no system tray, so opening the window instead of starting hidden");
     }
     SHOW_SPLASH.store(!headless && !start_hidden, Ordering::Relaxed);
-
-    let tray_slot: Arc<Mutex<Option<rune::Tray>>> = Arc::new(Mutex::new(tray));
 
     // Low-power 1s timer thread that only triggers a UI update when TOTP / clipboard / auto-lock needs it,
     // and keeps the topbar tray icon badge + menu in sync with recent entries and clipboard state.

@@ -166,7 +166,10 @@ pub fn list_pane(
             empty_list(
                 &glyphs::LAYERS,
                 "Your vault is empty",
-                "Create your first item with New item or Ctrl+N.",
+                &format!(
+                    "Create your first item with New item or {}.",
+                    kit::shortcut_label('n')
+                ),
                 p,
             )
         } else {
@@ -329,7 +332,7 @@ fn search_field(edit: &TextEdit, p: Palette) -> El {
                 }),
         );
     bar = if empty {
-        bar.child(kit::shortcut(&["Ctrl", "K"], p))
+        bar.child(kit::shortcut(&[kit::MOD, "K"], p))
     } else {
         bar.child(
             kit::icon_button_sized("search-clear-btn", &glyphs::CLOSE, "Clear search", 24.0, p)

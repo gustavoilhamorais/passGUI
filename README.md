@@ -1,6 +1,6 @@
 # passGUI
 
-An ultra-lightweight, native Linux GUI for the standard unix [`pass`](https://www.passwordstore.org/) CLI password manager, built in Rust with [Rune](https://github.com/anomalyco/rune).
+An ultra-lightweight, native Linux and macOS GUI for the standard unix [`pass`](https://www.passwordstore.org/) CLI password manager, built in Rust with [Rune](https://github.com/anomalyco/rune).
 
 Designed to feel like a fast, local-only Proton Pass while staying 100% compatible with your existing `pass` CLI vault (`$PASSWORD_STORE_DIR` / `~/.password-store`), GPG, and `pass git`.
 
@@ -21,11 +21,13 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
   - When your GPG key needs its passphrase, passGUI opens behind a lock screen and returns to it on lock, idle timeout, or when `gpg-agent` forgets the passphrase. The passphrase goes straight to gpg (loopback pinentry) and is cached in `gpg-agent`, never kept by passGUI.
   - If your passphrase is saved in the desktop keyring (pinentry's "Save in password manager"), gpg never asks for it, so the vault is locked only while your computer is. passGUI flags this in the sidebar and Settings, and can switch to asking for the passphrase: after you confirm it, it deletes the keyring copy and sets `no-allow-external-cache` in `gpg-agent.conf` (which also affects other GPG tools).
 - **Background Mode & Topbar Tray Icon**:
-  - Closing the window hides passGUI to the Linux StatusNotifierItem topbar tray and **releases the GPU device** (`release_gpu_when_closed()`) for minimal idle RAM/CPU.
+  - Closing the window hides passGUI to the Linux StatusNotifierItem topbar tray (the menu bar on macOS) and **releases the GPU device** (`release_gpu_when_closed()`) for minimal idle RAM/CPU.
   - Tray menu: Open, Quick Search, Generate & Copy Password, Recent Entries quick-copy, Clear Clipboard, Lock Vault (flushes `gpg-agent`), Sync Vault, Settings, Quit.
   - Start hidden in the tray with the **Start in the background** setting, or once with `passgui --background`. Windowed launches open with a short animated splash (click or press any key to skip).
 
 ## Keyboard Shortcuts
+
+On macOS use `⌘` wherever the table says `Ctrl`.
 
 | Shortcut | Action |
 | --- | --- |
@@ -41,12 +43,29 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
 
 ## Building from Source
 
-Requires Rust (`1.99.1`), `pass`, `gnupg`, and Linux X11/Wayland/Vulkan/D-Bus development libraries.
+Requires Rust (`1.99.1`), `pass`, `gnupg`, and on Linux the X11/Wayland/Vulkan/D-Bus development libraries (macOS needs only the Xcode command line tools).
 
 ```bash
 cargo build --release
 ./target/release/passgui
 ```
+
+## macOS
+
+```bash
+brew install pass gnupg pinentry-mac
+# GUI apps have no terminal to ask for your GPG passphrase in: use the native dialog instead.
+echo "pinentry-program $(brew --prefix)/bin/pinentry-mac" >> ~/.gnupg/gpg-agent.conf
+gpgconf --kill gpg-agent
+
+./packaging/build-macos-app.sh            # -> dist/passGUI.app and dist/passGUI-<version>-<arch>.dmg
+UNIVERSAL=1 ./packaging/build-macos-app.sh # arm64 + x86_64 universal binary
+open dist/passGUI.app
+```
+
+- The app finds `pass` and `gpg` in Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`), MacPorts (`/opt/local/bin`) and GPG Suite (`/usr/local/MacGPG2/bin`) even when launched from Finder or the Dock, whose `PATH` leaves those out.
+- The bundle is ad-hoc signed. Set `SIGN_IDENTITY="Developer ID Application: …"` to sign it for distribution; until it is notarized, other Macs open it with right-click → Open.
+- The menu-bar icon is a template image, so it follows light and dark menu bars. Click it to open passGUI; right-click (or Control-click) for the menu.
 
 ## Packaging (`.deb` and `.AppImage`)
 

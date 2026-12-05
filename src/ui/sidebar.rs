@@ -48,7 +48,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
     )
     .w_full()
     .h(36.0)
-    .help("New item (Ctrl+N)")
+    .help(format!("New item ({})", kit::shortcut_label('n')))
     .on_press(|s: &mut AppState| {
         s.sidebar_open = false;
         let modal = EditorModal::new_entry(s.selected_folder.as_deref());
@@ -116,7 +116,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         0.0,
         p,
     )
-    .help("Password generator (Ctrl+G)")
+    .help(format!("Password generator ({})", kit::shortcut_label('g')))
     .on_press(|s: &mut AppState| {
         s.sidebar_open = false;
         let gm = GeneratorModal::new(
@@ -383,7 +383,10 @@ fn footer(p: Palette) -> El {
             )
             .grow(1.0)
             .justify_start()
-            .help("Lock vault and clear the gpg-agent cache (Ctrl+L)")
+            .help(format!(
+                "Lock vault and clear the gpg-agent cache ({})",
+                kit::shortcut_label('l')
+            ))
             .on_press_tx(|s: &mut AppState, tx| {
                 s.sidebar_open = false;
                 s.lock_vault(Some(tx));
@@ -393,7 +396,7 @@ fn footer(p: Palette) -> El {
             kit::icon_button(
                 "open-settings-btn",
                 &glyphs::SLIDERS,
-                "Settings (Ctrl+,)",
+                &format!("Settings ({})", kit::shortcut_label(',')),
                 p,
             )
             .size(32.0, 32.0)

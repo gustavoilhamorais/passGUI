@@ -147,7 +147,25 @@ pub fn icon_badge(glyph: &'static Icon, label: &str, fg: Color, bg: Color) -> El
         .child(text(label.to_owned()).font(font::CAPTION_STRONG).color(fg))
 }
 
-/// A keyboard key cap, e.g. `kbd("Ctrl", p)`.
+/// The command modifier's key cap: "⌘" on macOS (where `Key::Command` is the Command key),
+/// "Ctrl" elsewhere.
+pub const MOD: &str = if cfg!(target_os = "macos") {
+    "\u{2318}"
+} else {
+    "Ctrl"
+};
+
+/// A shortcut written out for tooltips and prose: "⌘K" on macOS, "Ctrl+K" elsewhere.
+pub fn shortcut_label(key: char) -> String {
+    let key = key.to_ascii_uppercase();
+    if cfg!(target_os = "macos") {
+        format!("{MOD}{key}")
+    } else {
+        format!("{MOD}+{key}")
+    }
+}
+
+/// A keyboard key cap, e.g. `kbd(MOD, p)`.
 pub fn kbd(label: &str, p: Palette) -> El {
     row()
         .h(20.0)
@@ -165,7 +183,7 @@ pub fn kbd(label: &str, p: Palette) -> El {
         )
 }
 
-/// A shortcut made of key caps: `shortcut(&["Ctrl", "K"], p)`.
+/// A shortcut made of key caps: `shortcut(&[MOD, "K"], p)`.
 pub fn shortcut(keys: &[&str], p: Palette) -> El {
     let mut r = row().gap(3.0).center_y();
     for k in keys {
