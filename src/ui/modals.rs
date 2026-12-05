@@ -878,6 +878,11 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                     .font(font::CAPTION)
                     .color(p.text_muted),
                 ),
+        )
+        .child(
+            kit::button("settings-switch-vault-btn", "Switch…", None, Tone::Secondary, p)
+                .label("Switch or set up a vault")
+                .on_press(|s: &mut AppState| s.open_onboarding(true)),
         );
 
     let mut body = col().w_full().gap(16.0).child(vault);

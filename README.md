@@ -6,6 +6,13 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
 
 ## Features
 
+- **Guided first run**: when `pass` is missing or the store has no `.gpg-id`, passGUI opens an animated onboarding instead of an empty vault (and Settings → **Switch…** reopens it later):
+  - **pass isn't installed**: shows the install command for your distribution (apt, dnf, pacman, zypper, apk, xbps, emerge, nix, eopkg, slackpkg), read from `/etc/os-release`.
+  - **Use a vault on this computer**: lists the stores it finds and checks the folder you pick (its `.gpg-id`, its entries, whether its key is on this computer).
+  - **Clone a vault over SSH**: clones with your SSH keys and reports the key exchange the connection negotiated. Unless it was ML-KEM (`mlkem768x25519-sha256`), it says whose side lacks it and gives the `~/.ssh/config` lines to add. Unknown host keys aren't trusted silently: connect once with `ssh` first.
+  - **Start a new vault**: makes an Ed25519 GPG key for your e-mail and a store encrypted to it. The passphrase may be left empty, with a warning about what that exposes, or reuse a key you already have for that e-mail.
+  - **Keep a history with git**: offers `pass git init`, which you can decline.
+- **Store location**: `--store <dir>`, then the vault picked in the onboarding (`store_dir` in `~/.config/passgui/config.json`), then `$PASSWORD_STORE_DIR`, then `~/.password-store`.
 - **Zero-decryption startup**: Indexes thousands of `.gpg` entries directly from the filesystem in milliseconds with zero GPG calls until you select an entry.
 - **Proton Pass-inspired three-pane UI**:
   - Hierarchical folder sidebar with item counts and Git vault sync (`pass git pull` / `pass git push`).
@@ -83,6 +90,12 @@ All tests use isolated ephemeral `GNUPGHOME` and `PASSWORD_STORE_DIR` temporary 
 
 ```bash
 cargo test
+```
+
+The onboarding's SSH test needs a server: point it at a bare pass repository reachable with key auth and an already trusted host key.
+
+```bash
+PASSGUI_SSH_E2E_URL=ssh://you@host/path/pass.git cargo test --test onboarding_e2e -- --include-ignored
 ```
 
 ## License

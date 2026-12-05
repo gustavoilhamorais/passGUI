@@ -1,10 +1,12 @@
 pub mod detail_pane;
 pub mod glyphs;
 pub mod icons;
+pub mod illustrations;
 pub mod kit;
 pub mod list_pane;
 pub mod lock;
 pub mod modals;
+pub mod onboarding;
 pub mod sidebar;
 pub mod splash;
 pub mod theme;
@@ -85,9 +87,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut root = col().key("root").w_full().h_full().fill(p.bg);
 
     // While locked nothing of the vault is built, so nothing of it reaches the screen or the
-    // accessibility tree. It comes back under the lock screen as that opens.
+    // accessibility tree. It comes back under the lock screen as that opens. The onboarding
+    // covers the window the same way.
     let locked = s.is_locked();
-    if !locked {
+    let onboarding = onboarding::onboarding_layer(s, p, (window_w, window_h));
+    if !locked && onboarding.is_none() {
         let mut main_panes = row().key("main-panes").w_full().grow(1.0).min_h(0.0);
         if layout == Layout::Wide {
             main_panes = main_panes.child(sidebar::sidebar(s, p));
@@ -113,7 +117,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         }
     }
     let mut splash = splash::splash_layer(s, p);
-    if let Some(mut lock) = lock::lock_layer(s, p) {
+    let lock_layer = lock::lock_layer(s, p);
+    if let Some(mut ob) = onboarding {
+        // Like the lock screen, the onboarding makes everything outside it inert: a launch
+        // splash goes inside it to stay skippable (unless the lock screen is over both).
+        if lock_layer.is_none()
+            && let Some(splash) = splash.take()
+        {
+            ob = ob.child(splash);
+        }
+        root = root.child(ob);
+        if !locked && let Some(toast) = toast_layer(s, p) {
+            root = root.child(toast);
+        }
+    }
+    if let Some(mut lock) = lock_layer {
         // The lock screen makes everything outside it inert, so a launch splash over it goes
         // inside it to stay skippable, and fades out onto the lock screen it matches.
         if let Some(splash) = splash.take() {
@@ -272,6 +290,13 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.touch();
     if s.lock.is_some() {
         // Only leaving works on the lock screen; everything else needs the vault.
+        return match ev.key {
+            Key::Command('w') | Key::Command('q') => close_or_quit(s, ev, tx),
+            _ => false,
+        };
+    }
+    if s.onboarding.is_some() {
+        // No vault shortcuts while setting one up (its own `on_escape` closes it).
         return match ev.key {
             Key::Command('w') | Key::Command('q') => close_or_quit(s, ev, tx),
             _ => false,

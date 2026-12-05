@@ -260,11 +260,14 @@ pub struct AppState {
     pub sidebar_open: bool,
     /// An un-maximize was requested and the window hasn't confirmed it yet.
     pub unmaximize_pending: bool,
+    /// The onboarding, while it's up: covers the window until a vault is set up.
+    pub onboarding: Option<Box<crate::onboarding::Onboarding>>,
 }
 
 impl AppState {
     pub fn new(backend: PassBackend, worker: Option<VaultWorker>) -> Self {
         let store_dir_display = backend.store_dir().display().to_string();
+        let backend_for_check = backend.clone();
         let config = AppConfig::load();
         let sync_backend = if worker.is_none() {
             Some(backend)
@@ -304,9 +307,14 @@ impl AppState {
             wants_window: false,
             sidebar_open: false,
             unmaximize_pending: false,
+            onboarding: None,
         };
+        let needs_setup = crate::onboarding::needed(&backend_for_check);
         state.request(WorkerRequest::RefreshVault);
         state.request(WorkerRequest::CheckUnlock);
+        if needs_setup {
+            state.open_onboarding(false);
+        }
         state
     }
 
@@ -392,6 +400,7 @@ impl AppState {
             wants_window: false,
             sidebar_open: false,
             unmaximize_pending: false,
+            onboarding: None,
         }
     }
 
@@ -579,8 +588,10 @@ impl AppState {
     pub fn request(&mut self, req: WorkerRequest) {
         if let Some(worker) = &self.worker {
             worker.send(req);
-        } else if let Some(backend) = self.sync_backend.clone() {
-            let resp = crate::worker::handle_request(&backend, req);
+        } else if let Some(mut backend) = self.sync_backend.take() {
+            let resp = crate::worker::handle_request(&mut backend, req);
+            // Back before the response is applied: applying it may send more requests.
+            self.sync_backend = Some(backend);
             self.apply_response(resp, None);
         }
     }
@@ -731,6 +742,10 @@ impl AppState {
             WorkerResponse::PassphraseRequired { status, result } => {
                 self.require_passphrase_finished(status, result, tx)
             }
+            WorkerResponse::StoreSwitched { entries, git } => {
+                self.apply_response(WorkerResponse::VaultRefreshed { entries, git }, tx);
+            }
+            WorkerResponse::Setup(resp) => self.apply_setup(resp, tx),
             WorkerResponse::PassphraseNeeded { retry } => {
                 self.engage_lock();
                 if let Some(lock) = self.lock.as_mut() {
