@@ -43,6 +43,8 @@ pub struct AppConfig {
     pub passphrase_defaults: PassphraseOptions,
     /// Relative entry paths only (never secrets).
     pub recent_entries: Vec<String>,
+    /// The store chosen in the onboarding. `--store` beats it; it beats `PASSWORD_STORE_DIR`.
+    pub store_dir: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -57,6 +59,7 @@ impl Default for AppConfig {
             password_defaults: PasswordOptions::default(),
             passphrase_defaults: PassphraseOptions::default(),
             recent_entries: Vec::new(),
+            store_dir: None,
         }
     }
 }

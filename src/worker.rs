@@ -1,6 +1,8 @@
 use crate::pass_format::ParsedEntry;
+use crate::setup::{self, CreateError, CreatedStore, InstallHint, RemoteReport, StoreInfo, Tools};
 use crate::unlock::{self, Passphrase, UnlockError, UnlockStatus};
 use crate::vault::{GitStatus, GrepMatch, PassBackend, VaultEntryMeta};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use zeroize::Zeroizing;
@@ -54,6 +56,52 @@ pub enum WorkerRequest {
         keygrips: Vec<String>,
         request: Box<WorkerRequest>,
     },
+    /// Work on another store from now on, and index it.
+    UseStore(PathBuf),
+    /// The onboarding's work ([`crate::setup`]).
+    Setup(SetupRequest),
+}
+
+#[derive(Debug)]
+pub enum SetupRequest {
+    /// Which tools are installed, how to install `pass`, and the stores already on disk.
+    Probe,
+    /// What a folder holds, as a store.
+    Inspect(PathBuf),
+    TestRemote {
+        url: String,
+    },
+    Clone {
+        url: String,
+        dest: PathBuf,
+    },
+    Create {
+        email: String,
+        passphrase: Passphrase,
+        dest: PathBuf,
+        reuse_existing: bool,
+    },
+    GitInit {
+        store: PathBuf,
+        email: Option<String>,
+    },
+}
+
+#[derive(Debug)]
+pub enum SetupResponse {
+    Probed {
+        tools: Tools,
+        install: InstallHint,
+        stores: Vec<StoreInfo>,
+    },
+    Inspected(StoreInfo),
+    RemoteTested(RemoteReport),
+    Cloned {
+        report: RemoteReport,
+        result: Result<StoreInfo, String>,
+    },
+    Created(Result<CreatedStore, CreateError>),
+    GitInitialized(Result<StoreInfo, String>),
 }
 
 #[derive(Debug)]
@@ -112,6 +160,12 @@ pub enum WorkerResponse {
     PassphraseNeeded {
         retry: Box<WorkerRequest>,
     },
+    /// [`WorkerRequest::UseStore`]: the new store, indexed.
+    StoreSwitched {
+        entries: Result<Vec<VaultEntryMeta>, String>,
+        git: GitStatus,
+    },
+    Setup(SetupResponse),
 }
 
 pub struct VaultWorker {
@@ -127,8 +181,9 @@ impl VaultWorker {
         thread::Builder::new()
             .name("passgui-vault-worker".into())
             .spawn(move || {
+                let mut backend = backend;
                 while let Ok(req) = req_rx.recv() {
-                    let resp = handle_request(&backend, req);
+                    let resp = handle_request(&mut backend, req);
                     if resp_tx.send(resp).is_err() {
                         break;
                     }
@@ -156,8 +211,17 @@ impl VaultWorker {
     }
 }
 
-pub fn handle_request(backend: &PassBackend, req: WorkerRequest) -> WorkerResponse {
+/// Runs one request against `backend`, which [`WorkerRequest::UseStore`] replaces.
+pub fn handle_request(backend: &mut PassBackend, req: WorkerRequest) -> WorkerResponse {
     match req {
+        WorkerRequest::UseStore(dir) => {
+            *backend = backend.with_store(dir);
+            WorkerResponse::StoreSwitched {
+                entries: backend.list_entries(),
+                git: backend.git_status(),
+            }
+        }
+        WorkerRequest::Setup(req) => WorkerResponse::Setup(handle_setup(backend, req)),
         WorkerRequest::RefreshVault => WorkerResponse::VaultRefreshed {
             entries: backend.list_entries(),
             git: backend.git_status(),
@@ -240,5 +304,39 @@ pub fn handle_request(backend: &PassBackend, req: WorkerRequest) -> WorkerRespon
                 WorkerResponse::PassphraseNeeded { retry: request }
             }
         }
+    }
+}
+
+fn handle_setup(backend: &PassBackend, req: SetupRequest) -> SetupResponse {
+    match req {
+        SetupRequest::Probe => SetupResponse::Probed {
+            tools: Tools::find(),
+            install: setup::install_hint(&setup::read_os_release()),
+            stores: setup::find_local_stores(backend),
+        },
+        SetupRequest::Inspect(path) => {
+            SetupResponse::Inspected(setup::inspect_store(backend, &path))
+        }
+        SetupRequest::TestRemote { url } => SetupResponse::RemoteTested(setup::test_remote(&url)),
+        SetupRequest::Clone { url, dest } => {
+            let (report, result) = setup::clone_store(backend, &url, &dest);
+            SetupResponse::Cloned { report, result }
+        }
+        SetupRequest::Create {
+            email,
+            passphrase,
+            dest,
+            reuse_existing,
+        } => SetupResponse::Created(setup::create_store(
+            backend,
+            &email,
+            &passphrase,
+            &dest,
+            reuse_existing,
+        )),
+        SetupRequest::GitInit { store, email } => SetupResponse::GitInitialized(
+            setup::git_init(backend, &store, email.as_deref())
+                .map(|()| setup::inspect_store(backend, &store)),
+        ),
     }
 }

@@ -188,7 +188,8 @@ pub fn require_passphrase(
     })
 }
 
-fn read_gpg_id(store: &Path) -> Vec<String> {
+/// The recipients a store's `.gpg-id` lists (comments and blank lines skipped).
+pub(crate) fn read_gpg_id(store: &Path) -> Vec<String> {
     fs::read_to_string(store.join(".gpg-id"))
         .unwrap_or_default()
         .lines()

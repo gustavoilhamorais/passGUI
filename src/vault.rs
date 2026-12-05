@@ -103,6 +103,14 @@ impl PassBackend {
         &self.store_dir
     }
 
+    /// The same GnuPG home with another store.
+    pub fn with_store(&self, store_dir: PathBuf) -> Self {
+        Self {
+            store_dir,
+            gnupg_home: self.gnupg_home.clone(),
+        }
+    }
+
     fn pass_cmd(&self) -> Command {
         let mut cmd = self.gpg_cmd("pass");
         cmd.env("PASSWORD_STORE_DIR", &self.store_dir);

@@ -2,6 +2,8 @@
 
 use passgui::app_state::{AppState, EditorModal, GeneratorModal, LockScreen, ModalState};
 use passgui::config::AppConfig;
+use passgui::onboarding::{Onboarding, Origin, Step};
+use passgui::setup::{InstallHint, KexAdvice, RemoteReport, SshClient, StoreInfo};
 use passgui::tray::{build_tray_menu, start_tray};
 use passgui::ui::icons::{export_hicolor_icons, export_macos_iconset, tray_icon};
 use passgui::ui::{DEFAULT_WINDOW, MAX_WINDOW, MIN_WINDOW, on_key, poll, view};
@@ -42,6 +44,61 @@ fn init_state() -> AppState {
     let mut state = AppState::new(backend, Some(worker));
     state.splash = SHOW_SPLASH.load(Ordering::Relaxed);
     state
+}
+
+/// A demo onboarding at `step`, with a sample vault for the steps after the first.
+fn onboarding_scene(s: &mut AppState, step: Step) {
+    *s = AppState::demo(true);
+    let mut ob = Onboarding::new(false);
+    ob.step = step;
+    ob.probed = true;
+    ob.install = InstallHint {
+        distro: "Pop!_OS 24.04 LTS".into(),
+        command: Some("sudo apt install pass".into()),
+    };
+    ob.found = vec![StoreInfo {
+        path: passgui::setup::default_store_dir(),
+        exists: true,
+        initialized: true,
+        entries: 42,
+        git: true,
+        recipients: vec!["me@example.org".into()],
+        missing_keys: Vec::new(),
+    }];
+    if matches!(step, Step::Git | Step::Done) {
+        ob.origin = Some(Origin::Created);
+        ob.fingerprint = Some("8F1D9C04B2E7A6153D0CE4A9F5B26E71C3A0D4B9".into());
+        ob.store = Some(StoreInfo {
+            path: passgui::setup::expand_home("~/Vaults/personal"),
+            exists: true,
+            initialized: true,
+            entries: 0,
+            git: step == Step::Done,
+            recipients: vec!["me@example.org".into()],
+            missing_keys: Vec::new(),
+        });
+    }
+    s.onboarding = Some(Box::new(ob));
+}
+
+/// The remote step after a connection test that negotiated `kex`.
+fn remote_scene(s: &mut AppState, kex: Option<&str>, advice: KexAdvice) {
+    let Some(ob) = s.onboarding.as_deref_mut() else {
+        return;
+    };
+    let url = "git@vault.example.org:me/pass.git";
+    ob.remote_url = rune::TextEdit::new(url);
+    ob.remote = Some(RemoteReport {
+        target: passgui::setup::parse_ssh_url(url),
+        client: SshClient {
+            version: "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5, OpenSSL 3.0.13 30 Jan 2024".into(),
+            supports_mlkem: advice != KexAdvice::UpgradeClient,
+            offers_mlkem: advice == KexAdvice::MlKem,
+        },
+        kex: kex.map(str::to_owned),
+        advice: Some(advice),
+        result: Ok(()),
+    });
 }
 
 struct Cli {
@@ -156,7 +213,10 @@ fn main() {
     rune::set_app_id("passgui");
 
     let headless = is_headless_invocation();
-    let backend = PassBackend::from_env(store_override);
+    let initial_cfg = AppConfig::load();
+    let backend = PassBackend::from_env(
+        store_override.or_else(|| initial_cfg.store_dir.as_ref().map(PathBuf::from)),
+    );
     let _ = STARTUP_BACKEND.set(backend.clone());
     let wake_slot = WAKE_SLOT.get_or_init(|| Arc::new(Mutex::new(None))).clone();
 
@@ -231,6 +291,33 @@ fn main() {
                 s.active_entry = None;
                 s.sidebar_open = true;
             }),
+            ("onboarding", |s| onboarding_scene(s, Step::Welcome)),
+            ("onboarding-install", |s| onboarding_scene(s, Step::Install)),
+            ("onboarding-local", |s| onboarding_scene(s, Step::Local)),
+            ("onboarding-remote", |s| onboarding_scene(s, Step::Remote)),
+            ("onboarding-remote-kex", |s| {
+                onboarding_scene(s, Step::Remote);
+                remote_scene(
+                    s,
+                    Some("sntrup761x25519-sha512@openssh.com"),
+                    KexAdvice::UpgradeClient,
+                );
+            }),
+            ("onboarding-remote-mlkem", |s| {
+                onboarding_scene(s, Step::Remote);
+                remote_scene(s, Some(passgui::setup::MLKEM_KEX), KexAdvice::MlKem);
+            }),
+            ("onboarding-create", |s| onboarding_scene(s, Step::Create)),
+            ("onboarding-create-pass", |s| {
+                onboarding_scene(s, Step::Create);
+                if let Some(ob) = s.onboarding.as_deref_mut() {
+                    ob.email = rune::TextEdit::new("me@example.org");
+                    ob.passphrase = rune::TextEdit::new("correct horse battery").secure();
+                    ob.confirm = rune::TextEdit::new("correct horse").secure();
+                }
+            }),
+            ("onboarding-git", |s| onboarding_scene(s, Step::Git)),
+            ("onboarding-done", |s| onboarding_scene(s, Step::Done)),
             ("editor", |s| {
                 *s = AppState::demo(true);
                 s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_entry(Some(
@@ -258,7 +345,6 @@ fn main() {
         *guard = Some(handle.clone());
     }
 
-    let initial_cfg = AppConfig::load();
     let tray_slot: Arc<Mutex<Option<rune::Tray>>> = Arc::new(Mutex::new(None));
     // Whether a tray icon will exist to bring the window back.
     let has_tray = if headless {
@@ -290,7 +376,10 @@ fn main() {
     };
 
     // Starting hidden needs the tray icon to bring the window back; without one, open it.
-    let wants_background = !headless && (start_background || initial_cfg.start_in_background);
+    // A store that still needs setting up opens the window: the onboarding is in it.
+    let wants_background = !headless
+        && (start_background || initial_cfg.start_in_background)
+        && !passgui::onboarding::needed(&backend);
     let start_hidden = wants_background && has_tray;
     if start_hidden {
         app = app.windowless();
