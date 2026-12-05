@@ -101,28 +101,55 @@ mod macos {
         }
     }
 
-    struct TouchIdKeychain;
+    /// The Keychain behind Touch ID. Off (`trusted: false`) unless gpg-agent started this
+    /// pinentry: any other program could run `passgui-pinentry` itself and send `GETPIN`.
+    struct TouchIdKeychain {
+        trusted: bool,
+    }
 
     impl Store for TouchIdKeychain {
         fn has(&self, keygrip: &str) -> bool {
-            keychain::contains(keygrip)
+            self.trusted && keychain::contains(keygrip)
         }
 
         fn unlock(&self, keygrip: &str, reason: &str) -> Option<Zeroizing<String>> {
+            if !self.trusted {
+                return None;
+            }
             touch_id::confirm(reason)
                 .then(|| keychain::get(keygrip))
                 .flatten()
         }
 
         fn save(&self, keygrip: &str, passphrase: &str) {
+            if !self.trusted {
+                return;
+            }
             if let Err(e) = keychain::set(keygrip, passphrase) {
                 eprintln!("passgui-pinentry: could not save to the Keychain: {e}");
             }
         }
 
         fn forget(&self, keygrip: &str) {
-            let _ = keychain::delete(keygrip);
+            if self.trusted {
+                let _ = keychain::delete(keygrip);
+            }
         }
+    }
+
+    /// Whether the parent process is gpg-agent (by its executable's name).
+    fn started_by_gpg_agent() -> bool {
+        let ppid = std::os::unix::process::parent_id();
+        Command::new("/bin/ps")
+            .args(["-o", "comm=", "-p", &ppid.to_string()])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .is_some_and(|comm| {
+                std::path::Path::new(comm.trim())
+                    .file_name()
+                    .is_some_and(|n| n == "gpg-agent")
+            })
     }
 
     pub fn run() -> i32 {
@@ -141,11 +168,14 @@ mod macos {
                 return 1;
             }
         };
+        let store = TouchIdKeychain {
+            trusted: started_by_gpg_agent(),
+        };
         match proxy::serve(
             &mut stdin.lock(),
             &mut stdout,
             &mut backend,
-            &TouchIdKeychain,
+            &store,
         ) {
             Ok(()) => 0,
             Err(e) => {

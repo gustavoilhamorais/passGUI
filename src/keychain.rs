@@ -52,8 +52,17 @@ pub fn get(keygrip: &str) -> Option<Zeroizing<String>> {
     String::from_utf8(bytes.to_vec()).ok().map(Zeroizing::new)
 }
 
-/// Saves (or replaces) the passphrase for `keygrip`.
+/// Saves the passphrase for `keygrip` in a new item.
+///
+/// Any existing item is deleted first and never updated in place: an item another program
+/// planted under this name keeps its own access list on update, which could let that program
+/// read the passphrase saved into it. A new item's access list trusts only this binary. If the
+/// old item can't be deleted, nothing is saved.
 pub fn set(keygrip: &str, passphrase: &str) -> Result<(), String> {
+    delete(keygrip)?;
+    if contains(keygrip) {
+        return Err("an existing Keychain item could not be replaced".to_owned());
+    }
     set_generic_password(SERVICE, keygrip, passphrase.as_bytes()).map_err(|e| e.to_string())
 }
 
@@ -64,14 +73,6 @@ pub fn delete(keygrip: &str) -> Result<(), String> {
         Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
         Err(e) => Err(e.to_string()),
     }
-}
-
-/// Deletes the items for every one of `keygrips`.
-pub fn delete_all(keygrips: &[String]) -> Result<(), String> {
-    for grip in keygrips {
-        delete(grip)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -177,7 +177,15 @@ pub fn require_passphrase(
 ) -> Result<(), UnlockError> {
     verify(backend, st, passphrase)?;
     set_agent_option(backend, &format!("{NO_EXTERNAL_CACHE}:0:1")).map_err(UnlockError::Failed)?;
-    let deleted = keyring::delete(&st.keygrips);
+    // Every subkey of the recipients' keys, not only the encryption ones: a signing subkey's
+    // passphrase saved for git signing must stop unlocking too.
+    let mut grips = recipient_keygrips(backend, &st.recipients);
+    for grip in &st.keygrips {
+        if !grips.contains(grip) {
+            grips.push(grip.clone());
+        }
+    }
+    let deleted = keyring::delete(&grips);
     backend.lock_gpg_agent().map_err(UnlockError::Failed)?;
     verify(backend, st, passphrase)?;
     deleted.map_err(|e| {
@@ -203,6 +211,44 @@ pub(crate) fn read_gpg_id(store: &Path) -> Vec<String> {
 struct SecretKey {
     grip: String,
     on_card: bool,
+}
+
+/// The keygrip of every secret key and subkey of `recipients`, whatever its capabilities.
+fn recipient_keygrips(backend: &PassBackend, recipients: &[String]) -> Vec<String> {
+    if recipients.is_empty() {
+        return Vec::new();
+    }
+    let listing = backend
+        .gpg_cmd("gpg")
+        .args([
+            "--batch",
+            "--with-colons",
+            "--with-keygrip",
+            "--list-secret-keys",
+            "--",
+        ])
+        .args(recipients)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    parse_all_keygrips(&listing)
+}
+
+/// Every `grp` record's keygrip in a `--with-colons --with-keygrip` listing, once each.
+fn parse_all_keygrips(listing: &str) -> Vec<String> {
+    let mut grips: Vec<String> = Vec::new();
+    for line in listing.lines() {
+        let f: Vec<&str> = line.split(':').collect();
+        if f.first() == Some(&"grp")
+            && let Some(grip) = f.get(9).filter(|g| !g.is_empty())
+            && !grips.iter().any(|g| g == grip)
+        {
+            grips.push((*grip).to_owned());
+        }
+    }
+    grips
 }
 
 fn secret_encryption_keys(backend: &PassBackend, recipients: &[String]) -> Vec<SecretKey> {
@@ -454,7 +500,9 @@ mod keyring {
     }
 
     pub fn delete(keygrips: &[String]) -> Result<(), String> {
-        crate::keychain::delete_all(keygrips)
+        keygrips
+            .iter()
+            .try_for_each(|grip| crate::keychain::delete(grip))
     }
 }
 
@@ -539,6 +587,16 @@ mod keyring {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_every_subkey_keygrip_once() {
+        let listing = "sec:u:255:22:AAAA:1:::::scESC:::+:::23::0:\n\
+                       grp:::::::::SIGNGRIP:\n\
+                       ssb:u:255:18:BBBB:1::::::e:::+:::23:\n\
+                       grp:::::::::ENCGRIP:\n\
+                       grp:::::::::ENCGRIP:\n";
+        assert_eq!(parse_all_keygrips(listing), ["SIGNGRIP", "ENCGRIP"]);
+    }
 
     const LISTING: &str = "\
 sec:u:255:22:353876C5E5DF6BAD:1796417738:::u:::scESC:::+::ed25519:::0:

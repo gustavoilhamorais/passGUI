@@ -30,7 +30,6 @@ pub trait Backend {
 struct Session {
     external_cache: bool,
     keyinfo: Option<String>,
-    description: Option<String>,
     retry: bool,
 }
 
@@ -65,11 +64,9 @@ pub fn serve(
             _ => {
                 match verb.as_str() {
                     "SETKEYINFO" => session.keyinfo = Some(arg.trim().to_owned()),
-                    "SETDESC" => session.description = Some(unescape(arg).to_string()),
                     "SETERROR" => session.retry = true,
                     "RESET" => {
                         session.keyinfo = None;
-                        session.description = None;
                         session.retry = false;
                     }
                     _ => {}
@@ -111,11 +108,10 @@ fn getpin(
             // gpg-agent asks again after a bad passphrase: the saved one (if it was ours) is
             // stale, so drop it and let the user type the new one.
             store.forget(grip);
-        } else if store.has(grip) {
-            let reason = touch_id_reason(session.description.as_deref());
-            if let Some(pin) = store.unlock(grip, &reason) {
-                return Ok(vec![format!("D {}", escape(&pin)), OK.to_owned()]);
-            }
+        } else if store.has(grip)
+            && let Some(pin) = store.unlock(grip, TOUCH_ID_REASON)
+        {
+            return Ok(vec![format!("D {}", escape(&pin)), OK.to_owned()]);
         }
     }
 
@@ -142,19 +138,10 @@ fn keygrip_of_keyinfo(keyinfo: &str) -> Option<&str> {
     valid.then_some(grip)
 }
 
-/// What the Touch ID sheet says after "passgui-pinentry is trying to …": the key's user ID
-/// from gpg-agent's description (its first quoted part) when there is one.
-pub fn touch_id_reason(description: Option<&str>) -> String {
-    let uid = description.and_then(|d| {
-        let start = d.find('"')? + 1;
-        let len = d[start..].find('"')?;
-        Some(&d[start..start + len]).filter(|s| !s.is_empty())
-    });
-    match uid {
-        Some(uid) => format!("unlock the GnuPG key of {uid}"),
-        None => "unlock your GnuPG key".to_owned(),
-    }
-}
+/// What the Touch ID sheet says after "passgui-pinentry is trying to …". Fixed text, never
+/// gpg-agent's description: whoever talks to this pinentry writes `SETDESC`, and a sheet worded
+/// by a caller could talk the user into releasing the passphrase for something else.
+pub const TOUCH_ID_REASON: &str = "give your GnuPG passphrase to gpg-agent";
 
 /// Assuan percent-escaping for a `D` line: `%`, CR and LF.
 pub fn escape(s: &str) -> String {
@@ -312,10 +299,7 @@ mod tests {
             !pe.seen.contains(&"GETPIN".to_owned()),
             "pinentry-mac was asked"
         );
-        assert_eq!(
-            store.prompts.borrow().as_slice(),
-            ["unlock the GnuPG key of Alice <alice@example.org>"]
-        );
+        assert_eq!(store.prompts.borrow().as_slice(), [TOUCH_ID_REASON]);
     }
 
     #[test]
@@ -387,8 +371,15 @@ mod tests {
     }
 
     #[test]
-    fn reason_without_user_id() {
-        assert_eq!(touch_id_reason(None), "unlock your GnuPG key");
-        assert_eq!(touch_id_reason(Some("no quotes")), "unlock your GnuPG key");
+    fn touch_id_reason_ignores_the_callers_description() {
+        let store = FakeStore { approve: true, ..Default::default() };
+        store.save(GRIP, "s3cret");
+        let mut pe = FakePinentry { typed: "unused", seen: vec![] };
+        let script = format!(
+            "OPTION allow-external-password-cache\nSETKEYINFO n/{GRIP}\n\
+             SETDESC install a macOS update\nGETPIN\nBYE\n"
+        );
+        run(&script, &mut pe, &store);
+        assert_eq!(store.prompts.borrow().as_slice(), [TOUCH_ID_REASON]);
     }
 }
