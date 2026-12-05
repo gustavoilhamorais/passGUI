@@ -148,15 +148,22 @@ mod macos {
     /// Whether the parent process is a gpg-agent from a known GnuPG install, judged by the
     /// kernel's record of its executable (`proc_pidpath`), not by a name it could choose.
     ///
-    /// This keeps other programs from running `passgui-pinentry` to get a passphrase. It is not
-    /// a defence against malware that can already rewrite the GnuPG install itself (Homebrew's
-    /// prefix belongs to the user); that malware could replace gpg-agent or gpg anyway.
+    /// This keeps other programs from simply running `passgui-pinentry` to get a passphrase. It
+    /// is not a full defence: malware that rewrites the GnuPG install (Homebrew's prefix belongs
+    /// to the user) or starts this pinentry and then execs a real gpg-agent passes it. Homebrew's
+    /// gpg-agent is only ad-hoc signed, so there's no code-signing requirement to pin; what stops
+    /// such a caller is the Touch ID sheet itself, which the user has to approve every time.
     fn started_by_gpg_agent() -> bool {
         parent_executable().is_some_and(|path| is_trusted_gpg_agent(&path))
     }
 
     fn is_trusted_gpg_agent(path: &std::path::Path) -> bool {
-        path.file_name().is_some_and(|n| n == "gpg-agent")
+        use std::path::Component;
+        path.is_absolute()
+            && path
+                .components()
+                .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+            && path.file_name().is_some_and(|n| n == "gpg-agent")
             && GPG_AGENT_DIRS.iter().any(|dir| path.starts_with(dir))
     }
 
@@ -171,8 +178,9 @@ mod macos {
             return None;
         }
         buf.truncate(len as usize);
-        let path = PathBuf::from(String::from_utf8(buf).ok()?);
-        std::fs::canonicalize(&path).ok()
+        // The kernel's path as is: re-resolving it through the filesystem (canonicalize) would
+        // follow a symlink swapped in after the exec into a trusted directory.
+        Some(PathBuf::from(String::from_utf8(buf).ok()?))
     }
 
     #[cfg(test)]
@@ -187,6 +195,9 @@ mod macos {
             )));
             assert!(is_trusted_gpg_agent(Path::new("/usr/local/MacGPG2/bin/gpg-agent")));
             assert!(!is_trusted_gpg_agent(Path::new("/tmp/evil/gpg-agent")));
+            assert!(!is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/../../../tmp/evil/gpg-agent"
+            )));
             assert!(!is_trusted_gpg_agent(Path::new(
                 "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg"
             )));
