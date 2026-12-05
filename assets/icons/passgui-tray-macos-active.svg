@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <!-- Template variant with a badge: a secret is on the clipboard and will auto-clear. The badge
+       is cut out of the mark with a ring of empty space so it reads at menu-bar size. -->
+  <defs>
+    <mask id="badge-gap">
+      <rect width="44" height="44" fill="#fff"/>
+      <circle cx="35" cy="9" r="9.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#badge-gap)">
+    <g transform="translate(20 22) scale(0.122) translate(-225 -256)">
+      <path fill="#000" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/>
+    </g>
+  </g>
+  <circle cx="35" cy="9" r="6.5" fill="#000"/>
+</svg>

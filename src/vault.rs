@@ -111,7 +111,7 @@ impl PassBackend {
 
     /// `program` (`gpg`, `gpgconf`, `gpg-connect-agent`, ...) run against this store's GNUPGHOME.
     pub fn gpg_cmd(&self, program: &str) -> Command {
-        let mut cmd = Command::new(program);
+        let mut cmd = tool_cmd(program);
         if let Some(gpg) = &self.gnupg_home {
             cmd.env("GNUPGHOME", gpg);
         }
@@ -304,7 +304,9 @@ impl PassBackend {
             ..Default::default()
         };
         for (idx, line) in stdout.lines().enumerate() {
-            if idx == 0 && let Some(rest) = line.strip_prefix("## ") {
+            if idx == 0
+                && let Some(rest) = line.strip_prefix("## ")
+            {
                 let branch_part = rest.split("...").next().unwrap_or(rest);
                 status.branch = branch_part.trim().to_owned();
                 if let Some(bracket) = rest.split('[').nth(1) {
@@ -363,6 +365,54 @@ impl PassBackend {
         }
         Ok(())
     }
+}
+
+/// Builds a `Command` for an external tool (`pass`, `gpgconf`), making sure the usual
+/// package-manager prefixes are on its `PATH`.
+///
+/// GUI apps launched from Finder, the Dock or Spotlight on macOS inherit launchd's minimal
+/// `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), which misses Homebrew and MacPorts. `pass` is a
+/// bash script that also needs `gpg`, `git` and `tree` from those prefixes, so the augmented
+/// `PATH` is set on the child itself, which is also where `Command` resolves the program.
+pub fn tool_cmd(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    if let Some(path) = augmented_path(std::env::var_os("PATH")) {
+        cmd.env("PATH", path);
+    }
+    cmd
+}
+
+/// Extra directories appended to `PATH` for spawned tools, in lookup order.
+pub const EXTRA_TOOL_DIRS: &[&str] = if cfg!(target_os = "macos") {
+    &[
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/opt/local/bin",
+        "/usr/local/MacGPG2/bin",
+    ]
+} else {
+    &["/usr/local/bin"]
+};
+
+/// Returns `current` with any missing [`EXTRA_TOOL_DIRS`] appended, or `None` when nothing
+/// is missing. Existing entries keep their order and precedence.
+pub fn augmented_path(current: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = current
+        .as_deref()
+        .map(|p| std::env::split_paths(p).collect())
+        .unwrap_or_default();
+    let mut changed = false;
+    for extra in EXTRA_TOOL_DIRS {
+        let extra = Path::new(extra);
+        if !dirs.iter().any(|d| d == extra) {
+            dirs.push(extra.to_path_buf());
+            changed = true;
+        }
+    }
+    if !changed {
+        return None;
+    }
+    std::env::join_paths(dirs).ok()
 }
 
 fn walk_store(root: &Path, dir: &Path, out: &mut Vec<VaultEntryMeta>) -> Result<(), String> {
@@ -540,6 +590,20 @@ fn strip_ansi(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn augmented_path_appends_missing_tool_dirs_once() {
+        let base = std::env::join_paths(["/usr/bin", "/bin"]).unwrap();
+        let out = augmented_path(Some(base)).expect("extra dirs should be added");
+        let dirs: Vec<PathBuf> = std::env::split_paths(&out).collect();
+        assert_eq!(dirs[0], PathBuf::from("/usr/bin"));
+        assert_eq!(dirs[1], PathBuf::from("/bin"));
+        for extra in EXTRA_TOOL_DIRS {
+            assert_eq!(dirs.iter().filter(|d| d == &Path::new(extra)).count(), 1);
+        }
+        // Already complete: nothing to change.
+        assert_eq!(augmented_path(Some(out)), None);
+    }
 
     #[test]
     fn builds_folder_tree_and_filters() {

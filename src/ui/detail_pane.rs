@@ -176,10 +176,10 @@ fn empty_hero(s: &AppState, p: Palette) -> El {
                 .radius(RADIUS_LG)
                 .fill(p.card)
                 .border(1.0, p.border_subtle)
-                .child(hint(&["Ctrl", "K"], "Search"))
-                .child(hint(&["Ctrl", "N"], "New item"))
-                .child(hint(&["Ctrl", "G"], "Generate password"))
-                .child(hint(&["Ctrl", "L"], "Lock vault")),
+                .child(hint(&[kit::MOD, "K"], "Search"))
+                .child(hint(&[kit::MOD, "N"], "New item"))
+                .child(hint(&[kit::MOD, "G"], "Generate password"))
+                .child(hint(&[kit::MOD, "L"], "Lock vault")),
         )
 }
 

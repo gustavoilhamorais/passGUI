@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <!-- passGUI P-key mark as a macOS menu-bar template image: only alpha counts, AppKit tints it
+       for light and dark menu bars, so it has no tile. -->
+  <g transform="translate(22 22) scale(0.122) translate(-225 -256)">
+    <path fill="#000" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/>
+  </g>
+</svg>
