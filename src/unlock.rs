@@ -132,9 +132,11 @@ pub fn verify(
             "0",
             "--status-fd",
             "2",
-            "--yes",
+            // `-` (stdout, discarded below), not `/dev/null`: gpg 2.5 writes the output to
+            // `<name>.part` and renames it, which fails for a device ("/dev/null.part:
+            // Operation not permitted") and made every right passphrase look wrong.
             "--output",
-            "/dev/null",
+            "-",
             "--decrypt",
         ])
         .arg(&probe.path)
