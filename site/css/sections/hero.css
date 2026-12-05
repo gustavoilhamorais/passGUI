@@ -1,0 +1,192 @@
+/* hero: The Square (spec §7.1). Split hero on the warm shader; Pip sits on the real app window.
+   Exit "keyhole iris": paper grows from Pip's face. Everything scroll-driven is a pure function of
+   --exit (written by scenes.js); hero.js only adds the iris centre (--ix/--iy/--rmaxn), Pip, the
+   per-OS CTA and pointer parallax (--prx/--pry on the window). */
+
+#hero{
+  /* exit choreography, all from --exit (0 → 1) */
+  --tk: clamp(0, calc(var(--exit, 0) * 4), 1);                       /* 0 → .25: copy fades, window settles */
+  --wk: calc(1 - var(--tk) * var(--tk) * (3 - 2 * var(--tk)));          /* window pose weight 1 → 0 (smoothstep) */
+  --iu: clamp(0, calc((var(--exit, 0) - .15) / .85), 1);              /* .15 → 1: iris */
+  --iRn: calc(var(--iu) * var(--iu) * var(--iu) * var(--rmaxn, 2000)); /* easeInCubic × Rmax, unitless px */
+  --ringo: calc(min(1, var(--iu) * 60) * (1 - clamp(0, calc((var(--exit, 0) - .9) * 10), 1)));
+  /* resting pose of the window (desktop) */
+  --ry0: -14deg; --rx0: 6deg; --rz0: 1deg;
+  --pip: 150px;
+}
+
+/* ---- layout --------------------------------------------------------------------------------- */
+#hero .hero__content{
+  min-height:100svh; display:grid; align-content:center;
+  padding:calc(var(--header-h) + 40px) 0 clamp(40px, 8svh, 96px);
+}
+#hero .hero__grid{display:grid; grid-template-columns:repeat(12, minmax(0, 1fr)); column-gap:24px; align-items:center}
+#hero .hero__copy{grid-column:1 / span 7; grid-row:1; position:relative; z-index:2;
+  opacity:calc(1 - var(--tk)); translate:0 calc(var(--tk) * -24px)}
+#hero .hero__art{grid-column:7 / -1; grid-row:1; position:relative; z-index:1; padding-top:calc(var(--pip) * .7)}
+
+/* ---- copy ------------------------------------------------------------------------------------ */
+/* a soft ink pool behind the text: calms the brass veins under the copy (contrast, focus). Its top is
+   a fixed length (≈18% of the copy): a % top would move the viewport-wide pool whenever the copy's
+   height changes (the PT strings landing), and count as a layout shift over the whole viewport. */
+#hero .hero__copy::before{content:""; position:absolute; z-index:-1; inset:-100px -14% -22% -40%; pointer-events:none;
+  background:radial-gradient(closest-side, oklch(0.148 0.012 264 / .62), oklch(0.148 0.012 264 / .3) 60%, transparent)}
+#hero .hero__overline{margin-bottom:26px; max-width:100%; white-space:normal; text-align:left}
+#hero .hero__title{font-size:min(var(--fs-display), 5.25rem, 10.6svh); line-height:1.02; margin-bottom:24px;
+  text-wrap:balance; color:var(--fg)}
+#hero .hero__title .line > span{text-wrap:balance}
+#hero .hero__sub{max-width:34ch; margin-bottom:36px; color:var(--fg-2)}
+
+#hero .hero__cta{display:grid; grid-template-columns:auto auto 1fr; grid-template-areas:"p s ." "m m m" "a a a";
+  gap:12px 12px; justify-items:start; align-items:center}
+#hero .hero__primary{grid-area:p; min-width:0}
+#hero .hero__secondary{grid-area:s; white-space:nowrap; background:oklch(0.148 0.012 264 / .38);
+  box-shadow:inset 0 0 0 1px oklch(0.955 0.006 264 / .2)}
+#hero .hero__secondary:hover{background:oklch(0.955 0.006 264 / .08)}
+#hero .hero__primary .ico{width:22px; height:22px; margin-left:-4px}
+#hero .hero__micro{grid-area:m; margin-top:2px; min-height:calc(2em * 1.45);
+  font-size:var(--fs-caption); line-height:1.45; color:var(--fg-2); max-width:56ch}
+#hero .hero__micro a{color:var(--accent-fg); white-space:nowrap}
+#hero .hero__arm{grid-area:a; font-size:var(--fs-caption); line-height:1.45; color:var(--fg-2); max-width:56ch}
+#hero .hero__arm a{color:var(--accent-fg)}
+
+#hero .hero__meta{display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; margin-top:22px}
+#hero .hero__proof{display:flex; align-items:center; gap:8px; font-size:var(--fs-small); line-height:1.4; color:var(--fg-2)}
+#hero .hero__proof .ico{color:var(--ok); flex:none}
+#hero .hero__version{margin:0}
+#hero .hero__version-tag{display:inline-flex; align-items:center; gap:8px; min-height:28px; padding:4px 12px 4px 10px;
+  border-radius:var(--r-pill); box-shadow:inset 0 0 0 1px var(--line); background:oklch(0.148 0.012 264 / .55);
+  font:600 12px/1.2 var(--font-sans); letter-spacing:.02em; font-feature-settings:"tnum" 1; color:var(--fg-2); white-space:nowrap}
+#hero .hero__version-tag::before{content:""; width:7px; height:7px; border-radius:50%; background:var(--ok);
+  box-shadow:0 0 0 3px oklch(0.80 0.14 160 / .16)}
+
+/* reveal timing (§7.1): h1 lines rise first, then sub and the meta line fade up from 300 ms */
+html.js:not(.reduced) #hero .hero__overline{transition-delay:0ms; transition-duration:420ms}
+html.js:not(.reduced) #hero .hero__sub{transition-duration:320ms; transition-delay:300ms}
+html.js:not(.reduced) #hero .hero__meta{transition-duration:320ms; transition-delay:520ms}
+html.js:not(.reduced) #hero .hero__title .line > span{transition-delay:calc(60ms + var(--li, 0) * 90ms)}
+
+/* the CTA block waits for hero.js to pick the visitor's OS (no label swap in view); a fail-safe
+   shows the default CTA after 2.6 s if the module never runs */
+html.js:not(.reduced) #hero .hero__cta{opacity:0; translate:0 14px;
+  transition:opacity 360ms var(--ease-out), translate 420ms var(--ease-out);
+  animation:hero-failsafe 1ms 2.6s forwards}
+html.js:not(.reduced) #hero[data-cta] .hero__cta{opacity:1; translate:none; animation:none}
+@keyframes hero-failsafe{to{opacity:1; translate:none}}
+
+/* load CLS in Portuguese (§4.1, §9.3): until the PT strings land, the hidden English text holds the
+   layout, and on phones the PT overline, sub and proof wrap to more lines than the English ones
+   (+35 px at 360-375 px). Hide the boxes around and below that text too (the pill, the masked h1
+   lines, the buttons, the proof icon, the window), so nothing visible moves when it reflows. */
+html.i18n-pending #hero :is(.hero__copy > *, .hero__art){visibility:hidden}
+
+/* ---- the app window ------------------------------------------------------------------------- */
+/* bleeds past the container's right edge by 6vw, but never off the viewport */
+#hero .hero__window{position:relative; transform-origin:50% 50%;
+  width:calc(100% + min(6vw, max(var(--gutter), (100vw - 1200px) / 2) - 28px));
+  transform:perspective(1600px)
+    rotateY(calc((var(--ry0) + var(--pry, 0) * 1deg) * var(--wk)))
+    rotateX(calc((var(--rx0) + var(--prx, 0) * 1deg) * var(--wk)))
+    rotateZ(calc(var(--rz0) * var(--wk)))
+    scale(calc(.92 + .08 * var(--wk)))}
+#hero .hero__glass{position:relative; overflow:hidden; border-radius:14px; background:var(--ink-950);
+  box-shadow:0 0 0 1px var(--ink-line), var(--sh-ink), 0 30px 80px -20px oklch(0.05 0.01 264 / .7), 0 0 80px oklch(0.81 0.135 78 / .18)}
+#hero .hero__glass::after{content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  box-shadow:inset 0 1px 0 oklch(1 0 0 / .09); background:linear-gradient(115deg, oklch(1 0 0 / .05), transparent 38%)}
+#hero .hero__bar{display:flex; justify-content:flex-end; align-items:center; gap:8px; height:26px; padding:0 12px;
+  background:var(--ink-950); border-bottom:1px solid var(--ink-line-subtle)}
+#hero .hero__bar i{width:10px; height:10px; border-radius:50%; background:var(--ink-700); box-shadow:inset 0 0 0 1px var(--ink-line)}
+#hero .hero__shot{display:block; width:100%; height:auto}
+
+/* ---- Pip ------------------------------------------------------------------------------------- */
+/* Sits on the window's top edge, ~70% from its left: his body's base (y 221 of 240 in the sit pose)
+   rests on the edge and his feet dangle over the title bar. */
+#hero .hero__pip{position:absolute; z-index:3; width:var(--pip); height:var(--pip);
+  left:calc(70% - var(--pip) / 2); top:calc(var(--pip) * -.915); cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+#hero .hero__pip > svg.char{display:block; width:100%; height:100%}
+/* the face centre (123, 90.8 + 10 sit offset) in 240 units: anchor for the halo and the iris */
+#hero .hero__face{position:absolute; left:51.25%; top:42%; width:2px; height:2px; margin:-1px; pointer-events:none}
+#hero .char--pip.hero-wave .arm-r{rotate:-80deg; animation:hero-wave .45s ease-in-out infinite alternate}
+@keyframes hero-wave{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+
+/* speech bubble (decorative; repeats nothing important) */
+#hero .hero__bubble{position:absolute; right:84%; bottom:70%; z-index:4; padding:8px 13px; border-radius:14px 14px 4px 14px;
+  background:var(--paper-card); color:var(--on-paper); font:600 14px/1.25 var(--font-sans); white-space:nowrap;
+  box-shadow:0 8px 24px oklch(0.05 0.01 264 / .45), inset 0 0 0 1px oklch(0.2 0.02 264 / .08);
+  opacity:0; scale:.6; translate:6px 6px; transform-origin:100% 100%; pointer-events:none;
+  transition:opacity 180ms var(--ease-out), scale 420ms var(--ease-spring), translate 420ms var(--ease-spring)}
+#hero .hero__bubble:empty{display:none}
+#hero .hero__bubble.is-in{opacity:1; scale:1; translate:none}
+
+/* ---- exit: keyhole iris ------------------------------------------------------------------------ */
+/* The header flips to paper (data-mood-flip 0.97, -sm 0.99 in hero.html) only once the iris covers the
+   header strip: the strip is the part farthest from Pip's face (covered at exit ≈ .97 on 1280-1440 px
+   desktops, ≈ .998 on phones). Flipping earlier left a paper header over ink: a grey band. */
+/* the overlay spans the large viewport so a hidden mobile URL bar never leaves an ink strip */
+#hero .scene__exit{height:100lvh; bottom:calc(100svh - 100lvh)}
+#hero .hero__iris{position:absolute; inset:0;
+  clip-path:circle(calc(var(--iRn) * 1px) at var(--ix, 70%) var(--iy, 40%))}
+#hero .hero__ring{position:absolute; inset:0; width:100%; height:100%; overflow:visible; opacity:var(--ringo)}
+#hero .hero__ring circle{fill:none; stroke:var(--brass); vector-effect:non-scaling-stroke}
+#hero .hero__ring-a{stroke-width:2px; transform:translate(var(--ix, 70%), var(--iy, 40%)) scale(max(var(--iRn), .001))}
+#hero .hero__ring-b{stroke-width:1px; stroke-opacity:.45; transform:translate(var(--ix, 70%), var(--iy, 40%)) scale(calc(var(--iRn) + 7))}
+
+/* until hero.js has measured Pip's face (a reload mid-runway, or no module), the paper fades in
+   on the same curve instead of growing from a guessed point */
+html.js #hero:not([data-iris]) .hero__iris{clip-path:none; opacity:calc(var(--iu) * var(--iu) * var(--iu))}
+html.js #hero:not([data-iris]) .hero__ring{visibility:hidden}
+
+#hero.is-exiting .hero__copy{will-change:opacity, translate}
+#hero.is-exiting .hero__window{will-change:transform}
+#hero.is-exiting .hero__iris{will-change:clip-path}
+#hero.is-covered .hero__copy, #hero.is-covered .hero__pip{pointer-events:none}
+
+/* short desktop screens (e.g. 1280x720): keep the whole hero inside one viewport */
+@media (min-width:1024px) and (max-height:820px){
+  #hero .hero__content{padding:calc(var(--header-h) + 24px) 0 28px}
+  #hero .hero__overline{margin-bottom:18px}
+  #hero .hero__title{margin-bottom:16px}
+  #hero .hero__sub{margin-bottom:26px}
+  #hero .hero__meta{margin-top:14px}
+}
+
+/* ---- stacked layout (< 1024px): text first, then a 4:3 crop of the detail pane ----------------- */
+@media (max-width:1023.98px){
+  #hero{--ry0: 0deg; --rx0: 0deg; --rz0: -2deg; --pip: 100px}
+  #hero .hero__content{align-content:start; padding:calc(var(--header-h) + 28px) 0 64px}
+  #hero .hero__grid{grid-template-columns:minmax(0, 1fr)}
+  #hero .hero__copy, #hero .hero__art{grid-column:1 / -1; grid-row:auto}
+  #hero .hero__art{padding-top:calc(var(--pip) * .78 + 28px); max-width:600px; width:100%; justify-self:start}
+  #hero .hero__window{width:100%; aspect-ratio:4 / 3}
+  #hero .hero__glass{position:absolute; inset:0}
+  #hero .hero__bar{display:none}
+  /* zoom on the detail pane: its left edge (1145 / 2400) sits just inside the frame */
+  #hero .hero__shot{position:absolute; top:-1%; left:-91%; width:192%; max-width:none}
+  #hero .hero__pip{left:5%; top:calc(var(--pip) * -.915)}
+  #hero .hero__bubble{right:auto; left:82%; bottom:66%; border-radius:14px 14px 14px 4px; transform-origin:0 100%; translate:-6px 6px}
+}
+@media (max-width:767.98px){
+  #hero .hero__art{justify-self:center}
+  #hero .hero__overline{margin-bottom:18px; font-size:11px; letter-spacing:.1em; padding:5px 11px; border-radius:14px; text-wrap:balance}
+  #hero .hero__title{font-size:clamp(2.3rem, 10.4vw, 3.25rem); margin-bottom:16px}
+  #hero .hero__sub{margin-bottom:26px; font-size:1.0625rem; line-height:1.55}
+  #hero .hero__cta{grid-template-columns:minmax(0, 1fr); grid-template-areas:"p" "m" "s" "a"; gap:10px; justify-items:stretch}
+  #hero .hero__primary{width:100%}
+  #hero .hero__secondary{--h:48px; width:100%; margin-top:4px}
+  /* load CLS (§9.3): hero.js swaps in the visitor's OS micro-copy after first paint, and the PT
+     strings land after it too. Reserve the final heights: every per-OS micro-copy fits 2 lines from
+     360px up, and the PT proof wraps to 2 lines on phones. A 1-line text is centred in its box. */
+  #hero .hero__micro{min-height:2lh; align-content:center; text-align:center; margin-top:0}
+  #hero .hero__proof:lang(pt){min-height:2lh; align-content:center}
+  #hero .hero__arm{text-align:center}
+  #hero .hero__meta{justify-content:center; margin-top:20px; gap:10px 16px}
+  #hero .hero__proof{display:block; text-align:center; text-wrap:balance; font-size:var(--fs-caption)}
+  #hero .hero__proof .ico{width:16px; height:16px; margin:-2px 5px 0 0}
+}
+
+/* ---- reduced motion, no JS ------------------------------------------------------------------- */
+html.reduced #hero .char--pip.hero-wave .arm-r{animation:none}
+html.reduced #hero .hero__bubble{transition:none}
+html.reduced #hero .hero__copy{opacity:1; translate:none}
+#hero .hero__pip.is-empty{cursor:default}

@@ -1,0 +1,250 @@
+/* passGUI landing page: character cast — part styles + keyframes (spec §6). Owner: E2.
+   Markup comes from js/characters.js. Paints use the §2.2 character tokens; animated parts use
+   transform-box:fill-box with keyword/percentage origins. Idle loops carry .ambient and stop under
+   html.reduced / html.paused (and pause while off screen: .is-off). */
+
+.char{
+  --sw:3px;
+  display:inline-block; vertical-align:middle; overflow:visible; flex:none;
+  fill:none; stroke:var(--c-outline); stroke-width:var(--sw);
+  stroke-linecap:round; stroke-linejoin:round;
+  -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent;
+}
+.char--sm{--sw:3.9px}
+.char--crop{overflow:hidden}                       /* optical size: thicker line at <= 72px */
+.char text{stroke:none}
+
+/* ---- paints ---- */
+.char .f-hi{fill:var(--brass-hi,#FFE3A3)}
+.char .f-mid{fill:var(--brass-mid,#F0BC58)}
+.char .f-lo{fill:var(--brass-lo,#C98A2B)}
+.char .f-face{fill:var(--c-face)}
+.char .f-card{fill:var(--paper-card)}
+.char .f-cream{fill:var(--c-cream)}
+.char .f-o{fill:var(--c-outline)}
+.char .f-dk{fill:var(--c-eye)}
+.char .f-eye{fill:var(--c-eye); stroke:none}
+.char .f-w{fill:#fff; stroke:none}
+.char .f-blush{fill:var(--c-blush); stroke:none}
+.char .f-steel{fill:var(--c-steel)}
+.char .f-steel2{fill:var(--c-steel-dark)}
+.char .f-water{fill:var(--c-water); stroke:none}
+.char .f-peb{fill:oklch(0.70 0.02 264); stroke-width:2px}
+.char .f-fish{fill:var(--c-fish-hi)}
+.char .s-fh{stop-color:var(--c-fish-hi)}
+.char .s-fl{stop-color:var(--c-fish-lo)}
+.char .ns{stroke:none}
+.char .shadow{fill:oklch(0.1 0.01 264 / 0.2); stroke:none}
+
+/* ---- transform boxes and origins ---- */
+.char .act,.char .rig,.char .shadow,.char .eye,.char .eye>ellipse,.char .arm,.char .foot,.char .prop,
+.char .z,.char .spark,.char .sp,.char .dg,.char .sweat,.char .tail,.char .wing,.char .head-g,
+.char .bubble,.char .bb,.char .drop,.char .ab,.char .face,.char .feet,.char .question,.char .tea{transform-box:fill-box}
+.char .act,.char .rig{transform-origin:50% 100%}
+.char .shadow,.char .eye,.char .eye>ellipse,.char .prop,.char .z,.char .spark,.char .sp,.char .dg,
+.char .bubble,.char .bb,.char .drop,.char .head-g,.char .face{transform-origin:50% 50%}
+.char .flip{transform-box:view-box; transform-origin:50% 50%; transition:transform .22s var(--ease-in-out,ease-in-out)}
+.char.is-left .flip{transform:scaleX(-1)}
+
+/* ---- shared idle loops (.ambient) ---- */
+.char .eye{animation:c-blink 4.2s infinite var(--blink-delay,0s)}
+.char.no-blink .eye{animation:none}
+.char .rig{animation:c-breathe 3.2s ease-in-out var(--bd,0s) infinite}
+.char .shadow{animation:c-breathe-sh 3.2s ease-in-out var(--bd,0s) infinite}
+.char--sm .eye>ellipse{scale:1.14}
+.char--sm .z{scale:1.5}   /* the zzz stay legible in the footer */
+@keyframes c-blink{0%,93%,100%{transform:scaleY(1)}96.5%{transform:scaleY(.1)}}
+@keyframes c-breathe{50%{scale:.985 1.03}}
+@keyframes c-breathe-sh{50%{scale:.96}}
+
+/* ---- shared one-shot moves (on .act) ---- */
+.char.is-hidden .act,.char.is-hidden .shadow,.char.is-hidden .zzz{opacity:0}
+.char.play-hop .act{animation:c-hop .86s both}
+.char.play-hop .shadow{animation:c-hop-sh .86s both}
+.char.play-squash .act{animation:c-squash .62s both}
+.char.play-turn .act{transform-origin:50% 50%; animation:c-turn 1.1s both}
+.char.play-appear .act{transform-origin:50% 50%; animation:c-appear .72s both}
+.char.play-appear .shadow{animation:c-fade .72s both}
+@keyframes c-hop{
+  0%{transform:translateY(0) scale(1,1); animation-timing-function:cubic-bezier(.2,.7,.4,1)}
+  14%{transform:translateY(0) scale(1.12,.88); animation-timing-function:cubic-bezier(.2,.7,.3,1)}
+  40%{transform:translateY(-18px) scale(.94,1.08); animation-timing-function:cubic-bezier(.55,0,.8,.4)}
+  53.5%{transform:translateY(0) scale(1.1,.9); animation-timing-function:var(--ease-spring,cubic-bezier(.34,1.56,.64,1))}
+  100%{transform:translateY(0) scale(1,1)}}
+@keyframes c-hop-sh{14%{transform:scale(1.08)}40%{transform:scale(.72); opacity:.55}53.5%{transform:scale(1.1); opacity:1}100%{transform:none}}
+@keyframes c-squash{
+  0%{transform:scale(1,1); animation-timing-function:cubic-bezier(.2,.7,.3,1)}
+  19%{transform:scale(1.22,.84); animation-timing-function:var(--ease-spring,cubic-bezier(.34,1.56,.64,1))}
+  100%{transform:scale(1,1)}}
+@keyframes c-turn{   /* the app's key turn, with a short wind-up so it never jumps */
+  0%{transform:rotate(0); animation-timing-function:cubic-bezier(.3,0,.4,1)}
+  18%{transform:rotate(-28deg); animation-timing-function:cubic-bezier(.45,0,.2,1)}
+  75%{transform:rotate(5deg); animation-timing-function:ease-in-out}
+  100%{transform:rotate(0)}}
+@keyframes c-appear{ /* splash MARK_IN */
+  0%{opacity:0; transform:scale(.7) rotate(-34deg); animation-timing-function:cubic-bezier(.2,.7,.2,1)}
+  69.4%{opacity:1; transform:scale(1.05) rotate(4.6deg); animation-timing-function:ease-in-out}
+  100%{opacity:1; transform:scale(1) rotate(0)}}
+@keyframes c-fade{from{opacity:0}}
+@keyframes c-twinkle{0%,100%{transform:scale(.25); opacity:0}50%{transform:scale(1); opacity:1}}
+
+/* ================================================================ Pip */
+.char--pip .pip-body{stroke-width:calc(var(--sw) / .6)}
+.char--pip .mouth,.char--pip .lid,.char--pip .brow{stroke-width:calc(var(--sw) * .9 / .6)}
+.char--pip .zzz,.char--pip .spark{display:none}
+.char--pip.pose-sleep .zzz,.char--pip.pose-polish .spark{display:inline}
+.char .z{font-family:var(--font-sans,system-ui,sans-serif); font-weight:700; fill:var(--muted,oklch(0.54 0.016 264))}
+.char .arm{transition:rotate .5s var(--ease-back,cubic-bezier(.34,1.56,.64,1))}
+.char .arm-l{transform-origin:100% 0}
+.char .arm-r{transform-origin:0 0}
+.char .prop{transition:rotate .5s var(--ease-back,cubic-bezier(.34,1.56,.64,1))}
+.char--pip .look{transition:translate .3s var(--ease-out,ease-out)}
+.char--pip .hk-o{stroke-width:10px}
+.char--pip .hk-b{stroke:var(--brass-lo,#C98A2B); stroke-width:5px}
+.char--pip .stub-ln,.char--pip .cloth-ln{stroke-opacity:.4; stroke-width:4px}
+.char--pip .book path{stroke-width:4px}
+.char--pip .book-ln{stroke-opacity:.35; stroke-width:3.5px}
+.char--pip .limb{stroke-width:calc(var(--sw) * 2.3 / .6)}
+.char--pip .limb-in{stroke:var(--brass-mid,#F0BC58); stroke-width:calc(var(--sw) * 1.04 / .6)}
+.char--pip .sheen{stroke:#fff; stroke-opacity:.42; stroke-width:calc(var(--sw) * 1.4 / .6)}
+
+/* poses: static part = individual transform properties (they transition); loops = transform */
+.char--pip.pose-sit .rig{translate:0 10px}
+.char--pip.pose-sit .shadow{opacity:0}
+.char--pip.pose-sit .foot{transform-origin:50% 0; animation:c-swing .8s ease-in-out infinite alternate}
+.char--pip.pose-sit .foot-r{animation-delay:-.8s}
+.char--pip.pose-wave .arm-r{rotate:-80deg; animation:c-wave .45s ease-in-out infinite alternate}
+.char--pip.pose-point .arm-r{rotate:-70deg}
+.char--pip.pose-walk .rig{rotate:3deg; animation:c-breathe 3.2s ease-in-out var(--bd,0s) infinite,c-bob .25s ease-in-out infinite alternate}
+.char--pip.pose-walk .foot{animation:c-step .5s ease-in-out infinite}
+.char--pip.pose-walk .foot-r{animation-delay:-.25s}
+.char--pip.pose-walk .arm-l{animation:c-rock .25s ease-in-out infinite alternate}
+.char--pip.pose-walk .arm-r{animation:c-rock .25s ease-in-out -.25s infinite alternate}
+.char--pip.pose-carry .arm-l{rotate:105deg}
+.char--pip.pose-carry .arm-r{rotate:-100deg}
+.char--pip.pose-carry .prop{rotate:100deg}
+.char--pip.pose-read .arm-r{rotate:58deg}
+.char--pip.pose-read .arm-l{rotate:-20deg}
+.char--pip.pose-read .look{translate:3px 4px}
+.char--pip.pose-polish .arm-r{rotate:-60deg; animation:c-rub .25s ease-in-out infinite alternate}
+.char--pip.pose-polish .spark{animation:c-twinkle 1.2s ease-in-out infinite}
+.char--pip.pose-sleep .rig{animation-duration:4.6s}
+.char--pip.pose-sleep .shadow{animation-duration:4.6s}
+.char .z{animation:c-z 2.4s ease-out calc(var(--i) * -.8s) infinite}
+@keyframes c-swing{from{transform:rotate(-12deg)}to{transform:rotate(12deg)}}
+@keyframes c-wave{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+@keyframes c-rock{from{transform:rotate(-15deg)}to{transform:rotate(15deg)}}
+@keyframes c-rub{from{transform:rotate(-10deg)}to{transform:rotate(10deg)}}
+@keyframes c-bob{to{transform:translateY(-2px)}}
+@keyframes c-step{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes c-z{0%{opacity:0; transform:translate(-5px,8px) scale(.6)}25%{opacity:1}100%{opacity:0; transform:translate(7px,-10px) scale(1.1)}}
+
+/* ================================================================ Tico */
+.char--tico .ticks{stroke-width:2.5px; opacity:.4}
+.char--tico .bow-in{stroke:var(--brass-lo,#C98A2B)}
+.char--tico .track{stroke:oklch(0.45 0.09 62 / .25); stroke-width:8px}
+/* the ring sits on the brass case whatever the page mood, so it uses the paper-strength colours */
+.char--tico .ring{stroke:var(--ok-paper); stroke-width:8px; stroke-dasharray:1; transition:stroke .3s}
+.char--tico.is-hurry .ring{stroke:var(--warn-paper)}
+.char--tico .dg{font-family:var(--font-mono,ui-monospace,monospace); font-weight:600; font-size:18px;
+  fill:var(--on-paper); text-anchor:middle; font-feature-settings:"tnum" 1}
+.char--tico .dg.flip{animation:c-flip .3s ease-in-out}
+.char--tico .sweat{display:none; fill:oklch(0.86 0.06 230); stroke-width:2px}
+.char--tico.is-hurry .sweat{display:inline; animation:c-tremble .16s steps(2,jump-none) infinite}
+@keyframes c-flip{50%{transform:scaleY(0)}}
+@keyframes c-tremble{from{translate:-1px 0}to{translate:1px 0}}
+
+/* ================================================================ Dado */
+.char--dado .sparkles{display:none}
+.char--dado .blush,.char--bubbles .blush{fill:oklch(0.66 0.15 32 / .55)}
+.char--dado.is-excellent .sparkles{display:inline}
+.char--dado .sp{stroke-width:2px}
+.char--dado.is-excellent .sp{animation:c-twinkle 1.2s ease-in-out calc(var(--i) * -.4s) infinite}
+.char--dado .feet{transform-origin:50% 0}
+.char--dado.play-roll .act{transform-origin:50% 50%; animation:c-roll .9s both}
+.char--dado.play-roll .face{animation:c-face-hide .9s both}
+.char--dado.play-roll .feet{animation:c-tuck .9s both}
+.char--dado.play-roll .shadow{animation:c-roll-sh .9s both}
+@keyframes c-roll{
+  0%{transform:translateY(0) rotate(0) scale(1,1); animation-timing-function:cubic-bezier(.2,.7,.4,1)}
+  6%{transform:translateY(4.7px) rotate(0) scale(1.06,.94); animation-timing-function:cubic-bezier(.2,.6,.4,1)}
+  26%{transform:translateY(-40px) rotate(60deg) scale(.96,1.04); animation-timing-function:cubic-bezier(.5,0,.8,.5)}
+  44%{transform:translateY(0) rotate(120deg) scale(1,1); animation-timing-function:cubic-bezier(.2,.6,.4,1)}
+  58%{transform:translateY(-24px) rotate(180deg) scale(1,1); animation-timing-function:cubic-bezier(.5,0,.8,.5)}
+  70%{transform:translateY(0) rotate(240deg) scale(1,1); animation-timing-function:cubic-bezier(.2,.6,.4,1)}
+  79%{transform:translateY(-10px) rotate(300deg) scale(1,1); animation-timing-function:cubic-bezier(.5,0,.8,.5)}
+  87%{transform:translateY(7.85px) rotate(360deg) scale(1.1,.9); animation-timing-function:var(--ease-spring,cubic-bezier(.34,1.56,.64,1))}
+  100%{transform:translateY(0) rotate(360deg) scale(1,1)}}
+@keyframes c-face-hide{0%{opacity:1}11%,86%{opacity:0}100%{opacity:1}}
+@keyframes c-tuck{0%{opacity:1; transform:none}6%,86%{opacity:0; transform:scaleY(.2)}94%{opacity:1; transform:scaleY(1.2)}100%{transform:none}}
+@keyframes c-roll-sh{26%{transform:scale(.55)}44%{transform:scale(1)}58%{transform:scale(.72)}70%{transform:scale(1)}79%{transform:scale(.88)}87%{transform:scale(1.12)}100%{transform:none}}
+
+/* ================================================================ Bubbles / Bolha */
+.char--bubbles .rig,.char--bubbles .shadow{animation:none}
+.char--bubbles .glass{fill:oklch(1 0 0 / .12); stroke:none}
+.char--bubbles .water-u{fill:var(--paper-card); opacity:.55; stroke:none}
+.char--bubbles .wave{stroke:var(--c-water-line); stroke-width:2.5px}
+.char--bubbles .hl{stroke:#fff; stroke-opacity:.75; stroke-width:4px}
+.char--bubbles .rim{fill:var(--paper-card); fill-opacity:.55}
+.char--bubbles .scales{stroke-width:2px; opacity:.35}
+.char--bubbles .mouth{stroke-width:2.5px}
+.char--bubbles .fish{animation:c-swim 6s ease-in-out -1.5s infinite}   /* starts mid-swim, never mid-flip */
+.char--bubbles .fish-flip{transform-box:view-box; transform-origin:52.5% 58%; animation:c-fflip 6s linear -1.5s infinite}
+.char--bubbles .tail{transform-origin:0 50%; animation:c-wag .3s ease-in-out infinite alternate}
+.char--bubbles .ab{fill:oklch(1 0 0 / .6); stroke:var(--c-water-line); stroke-width:1.5px; animation:c-air 3s ease-in calc(var(--i) * -1s) infinite}
+.char--bubbles .bubble,.char--bubbles .drop,.char--bubbles .question{display:none}
+.char--bubbles.is-holding .bubble{display:inline}
+.char--bubbles .bub{fill:oklch(1 0 0 / .55); stroke:var(--c-water-line); stroke-width:2.5px}
+.char--bubbles .bub-hl{stroke:#fff; stroke-width:3px; stroke-opacity:.9}
+.char--bubbles .ttrack{stroke:var(--c-water-line); stroke-opacity:.3; stroke-width:3px}
+.char--bubbles .timer{stroke:var(--accent-fg,var(--brass-fg-paper)); stroke-width:3px; stroke-dasharray:1}
+.char--bubbles .secret{font-family:var(--font-mono,ui-monospace,monospace); font-weight:600; font-size:12px; letter-spacing:-.5px;
+  fill:var(--on-paper); text-anchor:middle}
+.char--bubbles.play-rise .bubble{animation:c-rise .7s cubic-bezier(.2,.7,.2,1) both}
+.char--bubbles.is-popping .bb{animation:c-burst .22s ease-in both}
+.char--bubbles.is-popping .drop{display:inline; fill:oklch(1 0 0 / .8); stroke:var(--c-water-line); stroke-width:1.5px; animation:c-drop .26s ease-out both}
+.char--bubbles .question{font-family:var(--font-display,Georgia,serif); font-weight:600; font-size:28px; fill:var(--fg,var(--on-paper)); text-anchor:middle}
+.char--bubbles.is-puzzled .question{display:inline; animation:c-q 1.2s ease-out both}
+@keyframes c-swim{0%,100%{transform:translateX(10px)}50%{transform:translateX(-10px)}}
+@keyframes c-fflip{0%{transform:scaleX(-1)}4%,50%{transform:scaleX(1)}54%,100%{transform:scaleX(-1)}}
+@keyframes c-wag{from{transform:rotate(-10deg)}to{transform:rotate(10deg)}}
+@keyframes c-air{0%{opacity:0; transform:translate(0,0)}15%{opacity:1}100%{opacity:0; transform:translate(-4px,-42px)}}
+@keyframes c-rise{0%{transform:translate(-72px,112px) scale(.12)}45%{transform:translate(-34px,52px) scale(.55)}100%{transform:none}}
+@keyframes c-burst{0%{transform:scale(1)}35%{transform:scale(1.3); opacity:1}100%{transform:scale(0); opacity:0}}
+@keyframes c-drop{from{transform:rotate(var(--a)) translateX(14px) scale(1); opacity:1}to{transform:rotate(var(--a)) translateX(42px) scale(.4); opacity:0}}
+@keyframes c-q{0%{opacity:0; transform:translateY(6px)}18%{opacity:1; transform:none}80%{opacity:1}100%{opacity:0}}
+
+/* ================================================================ Pidge / Pombo */
+.char--pidge .neck{stroke:var(--c-iris); stroke-width:8px}
+.char--pidge .eye-ring{stroke:var(--c-cream); stroke-width:2px}
+.char--pidge .string{stroke-width:1.5px}
+.char--pidge .kbow,.char--pidge .kshaft{stroke:var(--brass-lo,#C98A2B); stroke-width:2.5px}
+.char--pidge .bars{stroke-width:2px; opacity:.5}
+.char--pidge .band{stroke:var(--brass-mid,#F0BC58); stroke-width:4px}
+.char--pidge .steam{stroke:var(--muted,oklch(0.54 0.016 264)); stroke-width:2px}
+.char--pidge .cere{stroke-width:1.5px}
+.char--pidge .heart{fill:oklch(0.70 0.14 22); stroke:none}
+.char--pidge .zzz{display:none}
+.char--pidge.pose-sleep .zzz{display:inline}
+.char--pidge .head-g{animation:c-head 1.2s ease-in-out infinite}
+.char--pidge .wing{transform-origin:0 0}
+.char--pidge .tea{transform-origin:50% 100%}
+.char--pidge.pose-sleep .head-g{animation:none; translate:-3px 5px; rotate:10deg}
+.char--pidge.pose-sleep .rig,.char--pidge.pose-sleep .shadow{animation-duration:4.6s}
+.char--pidge.play-sip .wing{animation:c-sip 1.4s ease-in-out both}
+.char--pidge.play-sip .head-g{animation:c-sip-head 1.4s ease-in-out both}
+.char--pidge.play-sip .tea{animation:c-sip-cup 1.4s ease-in-out both}
+.char--pidge.play-wake .act{transform-origin:50% 60%; animation:c-puff .65s both}
+@keyframes c-head{0%,100%{transform:translate(-2px,0)}50%{transform:translate(3px,1.5px)}}
+@keyframes c-sip{0%,100%{transform:none}25%,72%{transform:rotate(-18deg)}}
+@keyframes c-sip-cup{0%,100%{transform:none}25%,72%{transform:translateY(-8px)}}
+@keyframes c-sip-head{0%,100%{transform:none}30%,70%{transform:translate(-3px,5px) rotate(12deg)}}
+@keyframes c-puff{
+  0%{transform:scale(1); animation-timing-function:cubic-bezier(.2,.7,.3,1)}
+  23%{transform:scale(1.06); animation-timing-function:var(--ease-spring,cubic-bezier(.34,1.56,.64,1))}
+  100%{transform:scale(1)}}
+
+/* ================================================================ motion preferences */
+html.reduced .char *,html.paused .char *{animation:none !important}
+html.reduced .char *{transition:none !important}
+.char.is-off *{animation-play-state:paused !important}
