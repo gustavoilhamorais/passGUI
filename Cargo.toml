@@ -15,6 +15,12 @@ path = "src/lib.rs"
 name = "passgui"
 path = "src/main.rs"
 
+# gpg-agent's pinentry on macOS: answers with Touch ID from the Keychain, asks through
+# pinentry-mac otherwise (README, "Touch ID").
+[[bin]]
+name = "passgui-pinentry"
+path = "src/pinentry/main.rs"
+
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "png", "svg", "wayland-csd-title", "x11"] }
 zeroize = { version = "1.8", features = ["derive"] }
@@ -34,6 +40,14 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 # `rune` dependency above; the Linux-only features there have no effect on macOS.
 [target.'cfg(target_os = "macos")'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["metal-backend"] }
+# Touch ID for gpg passphrases: the Keychain item and the LocalAuthentication prompt.
+security-framework = "3"
+core-foundation = "0.10"
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LAError", "LAPublicDefines", "block2"] }
+block2 = "0.6"
 
 [dev-dependencies]
 tempfile = "3"

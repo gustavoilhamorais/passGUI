@@ -724,7 +724,11 @@ impl AppState {
                 // The lock screen says it.
                 (Ok(()), UnlockMode::Passphrase) => {}
                 (Ok(()), UnlockMode::Keyring) => self.set_toast(
-                    "Locked, but your desktop keyring will unlock it on the next decrypt",
+                    if cfg!(target_os = "macos") {
+                        "Locked; Touch ID unlocks it on the next decrypt"
+                    } else {
+                        "Locked, but your desktop keyring will unlock it on the next decrypt"
+                    },
                     false,
                 ),
                 (Ok(()), _) => self.set_toast("Vault locked and GPG cache cleared", false),

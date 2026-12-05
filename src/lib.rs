@@ -3,6 +3,8 @@
 pub mod app_state;
 pub mod config;
 pub mod generator;
+#[cfg(target_os = "macos")]
+pub mod keychain;
 pub mod onboarding;
 pub mod pass_format;
 pub mod setup;

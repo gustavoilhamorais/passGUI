@@ -187,8 +187,16 @@ fn keyring_warning(p: Palette) -> El {
     row()
         .key("keyring-warning")
         .role("button")
-        .label("Your desktop keyring unlocks this vault")
-        .help("Your GPG passphrase is saved in the desktop keyring, so the vault unlocks whenever your session does")
+        .label(if cfg!(target_os = "macos") {
+            "Touch ID unlocks this vault"
+        } else {
+            "Your desktop keyring unlocks this vault"
+        })
+        .help(if cfg!(target_os = "macos") {
+            "Your GPG passphrase is saved in the Keychain, so Touch ID (or your Mac's password) unlocks the vault"
+        } else {
+            "Your GPG passphrase is saved in the desktop keyring, so the vault unlocks whenever your session does"
+        })
         .w_full()
         .px(10.0)
         .py(7.0)
@@ -211,13 +219,21 @@ fn keyring_warning(p: Palette) -> El {
                 .min_w(0.0)
                 .gap(1.0)
                 .child(
-                    text("Keyring unlocks this vault")
+                    text(if cfg!(target_os = "macos") {
+                        "Touch ID unlocks this vault"
+                    } else {
+                        "Keyring unlocks this vault"
+                    })
                         .font(font::CAPTION_STRONG)
                         .color(p.warning)
                         .truncate(),
                 )
                 .child(
-                    text("Locked only while your computer is")
+                    text(if cfg!(target_os = "macos") {
+                        "No passphrase, just your fingerprint"
+                    } else {
+                        "Locked only while your computer is"
+                    })
                         .font(font::CAPTION)
                         .color(p.text_muted)
                         .truncate(),

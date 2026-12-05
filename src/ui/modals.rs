@@ -1052,11 +1052,15 @@ fn keyring_modal(m: &KeyringModal, p: Palette) -> El {
                 .color(p.text),
         )
         .child(
-            text(
+            text(if cfg!(target_os = "macos") {
+                "passGUI deletes the copy saved in the Keychain for Touch ID and turns off \
+                 gpg-agent's external cache. From then on it asks for your passphrase whenever \
+                 it's locked, and other GPG tools (pass in a terminal, git signing) ask too."
+            } else {
                 "passGUI deletes the copy saved in the keyring and turns off gpg-agent's \
                  keyring cache. From then on it asks for your passphrase whenever it's locked, \
-                 and other GPG tools (pass in a terminal, git signing) ask too.",
-            )
+                 and other GPG tools (pass in a terminal, git signing) ask too."
+            })
             .font(font::CAPTION)
             .color(p.text_muted)
             .wrap(),
