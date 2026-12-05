@@ -32,6 +32,16 @@ glyph!(CHECK, "check", r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#);
 glyph!(CHEVRON_UP, "chevron-up", r#"<path d="M6 15l6-6 6 6"/>"#);
 glyph!(CHEVRON_DOWN, "chevron-down", r#"<path d="M6 9l6 6 6-6"/>"#);
 glyph!(
+    CHEVRON_LEFT,
+    "chevron-left",
+    r#"<path d="M15 6l-6 6 6 6"/>"#
+);
+glyph!(
+    SIDEBAR,
+    "sidebar",
+    r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15M5.75 8.5h1.5M5.75 11.5h1.5"/>"#
+);
+glyph!(
     COPY,
     "copy",
     r#"<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>"#

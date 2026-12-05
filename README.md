@@ -11,6 +11,7 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
   - Hierarchical folder sidebar with item counts and Git vault sync (`pass git pull` / `pass git push`).
   - Instant search-as-you-type (`Ctrl+K`) + explicit Deep Search (`pass grep`) + sorting (`A-Z`, `Z-A`, `Recent`) + windowed list rendering for huge vaults.
   - Structured detail inspector for Logins, Payment Cards, SSH Keys, Identities, Custom Fields, and Secure Notes, plus a Raw `pass` view toggle.
+- **Responsive layout**: three panes in a wide window; the sidebar slides in over the list and entry below 960pt; below 680pt one pane at a time, with a back button from the entry to the list. The window resizes between 480×440 and 1600×1200 and doesn't maximize.
 - **Built-in Live 2FA / TOTP**: Pure-Rust RFC 6238 generator supporting both `otpauth://totp/...` URIs and bare Base32 `totp:` secrets with countdown timers.
 - **CSPRNG Password & Passphrase Generator**: Random passwords (length, uppercase, lowercase, digits, symbols, ambiguous exclusion) and memorable passphrases with live entropy & strength scoring.
 - **Secret Clipboard & Memory Hygiene**:

@@ -4,11 +4,11 @@ use passgui::app_state::{AppState, EditorModal, GeneratorModal, LockScreen, Moda
 use passgui::config::AppConfig;
 use passgui::tray::{build_tray_menu, start_tray};
 use passgui::ui::icons::{export_hicolor_icons, tray_icon};
-use passgui::ui::{on_key, poll, view};
+use passgui::ui::{DEFAULT_WINDOW, MAX_WINDOW, MIN_WINDOW, on_key, poll, view};
 use passgui::unlock::UnlockMode;
 use passgui::vault::PassBackend;
 use passgui::worker::VaultWorker;
-use rune::{App, AppSpec, Tx};
+use rune::{App, AppSpec, Tx, WindowOptions};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -192,6 +192,12 @@ fn main() {
                 *s = AppState::demo(true);
                 s.unlock.mode = UnlockMode::Keyring;
             }),
+            ("drawer", |s| {
+                *s = AppState::demo(true);
+                s.selected_path = None;
+                s.active_entry = None;
+                s.sidebar_open = true;
+            }),
             ("editor", |s| {
                 *s = AppState::demo(true);
                 s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_entry(Some(
@@ -201,7 +207,14 @@ fn main() {
         ],
         on_key: Some(on_key),
         poll: Some(poll),
-        ..AppSpec::new("passGUI", (1160.0, 720.0), init_state, view)
+        min_size: Some(MIN_WINDOW),
+        ..AppSpec::new("passGUI", DEFAULT_WINDOW, init_state, view)
+    })
+    // Resizable between the two limits, never maximized (`ui::poll` undoes a maximize).
+    .window_options(WindowOptions {
+        min_size: Some(MIN_WINDOW),
+        max_size: Some(MAX_WINDOW),
+        ..Default::default()
     })
     .keep_running()
     .release_gpu_when_closed()

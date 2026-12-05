@@ -15,9 +15,55 @@ use crate::vault::filter_and_sort_entries;
 use crate::worker::WorkerRequest;
 use rune::{Cursor, Cx, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
+/// The window opens at this size, in points.
+pub const DEFAULT_WINDOW: (f32, f32) = (1160.0, 720.0);
+/// The smallest window: the narrow layout's single pane, a modal, or the lock screen still fit.
+pub const MIN_WINDOW: (f32, f32) = (480.0, 440.0);
+/// The largest window: past it the panes only gain empty space.
+pub const MAX_WINDOW: (f32, f32) = (1600.0, 1200.0);
+
+/// How the panes share the window's width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// Sidebar, list and entry side by side.
+    Wide,
+    /// List and entry; the sidebar slides in over them.
+    Compact,
+    /// One pane at a time: the list, or the open entry with a way back to it.
+    Narrow,
+}
+
+impl Layout {
+    /// The narrowest window that keeps the sidebar docked.
+    pub const WIDE_MIN_W: f32 = 960.0;
+    /// The narrowest window that shows the list and the entry side by side.
+    pub const COMPACT_MIN_W: f32 = 680.0;
+
+    pub fn for_width(w: f32) -> Self {
+        if w >= Self::WIDE_MIN_W {
+            Layout::Wide
+        } else if w >= Self::COMPACT_MIN_W {
+            Layout::Compact
+        } else {
+            Layout::Narrow
+        }
+    }
+
+    /// The list pane's width in a window `window_w` wide; `None` when it fills the window.
+    pub fn list_width(self, window_w: f32) -> Option<f32> {
+        match self {
+            Layout::Wide => Some((window_w * 0.28).clamp(300.0, 380.0)),
+            Layout::Compact => Some((window_w * 0.42).clamp(280.0, 330.0)),
+            Layout::Narrow => None,
+        }
+    }
+}
+
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let p = Palette::for_dark(s.is_dark(cx.system_dark()));
     cx.focus_ring(2.0, 2.0, p.accent);
+    let (window_w, window_h) = cx.window_size();
+    let layout = Layout::for_width(window_w);
 
     // Filter once per build: the list renders these rows and the status bar counts them.
     let live = if s.deep_search_active {
@@ -42,19 +88,27 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // accessibility tree. It comes back under the lock screen as that opens.
     let locked = s.is_locked();
     if !locked {
-        let main_panes = row()
-            .key("main-panes")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(sidebar::sidebar(s, p))
-            .child(list_pane::list_pane(s, p, &live))
-            .child(detail_pane::detail_pane(s, p));
-        root = root.child(main_panes).child(status_bar(s, shown, p));
+        let mut main_panes = row().key("main-panes").w_full().grow(1.0).min_h(0.0);
+        if layout == Layout::Wide {
+            main_panes = main_panes.child(sidebar::sidebar(s, p));
+        }
+        // The narrow layout shows the open entry in place of the list.
+        if layout != Layout::Narrow || s.selected_path.is_none() {
+            main_panes = main_panes.child(list_pane::list_pane(s, p, &live, layout, window_w));
+        }
+        if layout != Layout::Narrow || s.selected_path.is_some() {
+            main_panes = main_panes.child(detail_pane::detail_pane(s, p, layout));
+        }
+        root = root
+            .child(main_panes)
+            .child(status_bar(s, shown, layout, p));
+        if layout != Layout::Wide && s.sidebar_open {
+            root = root.child(sidebar::sidebar_drawer(s, p));
+        }
         if let Some(toast) = toast_layer(s, p) {
             root = root.child(toast);
         }
-        if let Some(overlay) = modals::modal_overlay(s, p, cx.window_size().1) {
+        if let Some(overlay) = modals::modal_overlay(s, p, (window_w, window_h)) {
             root = root.child(overlay);
         }
     }
@@ -119,26 +173,27 @@ fn toast_layer(s: &AppState, p: Palette) -> Option<El> {
     )
 }
 
-fn status_bar(s: &AppState, shown: usize, p: Palette) -> El {
-    let left = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(7.0)
-        .center_y()
-        .child(icon(&glyphs::FOLDER, 13.0).color(p.text_faint))
-        .child(
-            text(s.store_dir_display.clone())
-                .key("status-summary")
-                .font(font::CAPTION)
-                .color(p.text_muted)
-                .truncate(),
-        )
-        .child(text("·").font(font::CAPTION).color(p.text_faint))
-        .child(
-            text(format!("{shown} of {} shown", s.entries.len()))
-                .font(font::COUNT)
-                .color(p.text_muted),
-        );
+fn status_bar(s: &AppState, shown: usize, layout: Layout, p: Palette) -> El {
+    let mut left = row().grow(1.0).min_w(0.0).gap(7.0).center_y();
+    // A narrow window keeps the counts and the clipboard state; the store path goes first.
+    if layout != Layout::Narrow {
+        left = left
+            .child(icon(&glyphs::FOLDER, 13.0).color(p.text_faint))
+            .child(
+                text(s.store_dir_display.clone())
+                    .key("status-summary")
+                    .font(font::CAPTION)
+                    .color(p.text_muted)
+                    .truncate(),
+            )
+            .child(text("·").font(font::CAPTION).color(p.text_faint));
+    }
+    let left = left.child(
+        text(format!("{shown} of {} shown", s.entries.len()))
+            .font(font::COUNT)
+            .color(p.text_muted)
+            .truncate(),
+    );
 
     let mut right = row().gap(8.0).center_y();
     if let Some(rem) = s.clipboard_remaining_secs() {
@@ -201,8 +256,13 @@ fn status_bar(s: &AppState, shown: usize, p: Palette) -> El {
         .child(right)
 }
 
-/// `AppSpec::poll`: the splash's and the lock screen's timers.
+/// `AppSpec::poll`: the splash's and the lock screen's timers, and the maximize guard.
 pub fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
+    // Linux window managers ignore a resizable window's "no maximize button" hint, so a
+    // maximize that gets through is undone here (`toggle_maximized` restores a maximized window).
+    if s.should_unmaximize(tx.window_maximized()) {
+        tx.toggle_maximized();
+    }
     let splash = splash::poll(s, t, tx);
     let lock = lock::poll(s, t, tx);
     splash || lock

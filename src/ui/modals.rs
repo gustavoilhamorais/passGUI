@@ -13,7 +13,7 @@ use rune::{
     Transition, col, el, icon, row, text, text_input,
 };
 
-/// Clear space kept above and below a modal card in a short window.
+/// Clear space kept around a modal card in a small window.
 const MODAL_MARGIN: f32 = 24.0;
 
 pub const KEYRING_PASSPHRASE_KEY: &str = "keyring-passphrase";
@@ -30,8 +30,9 @@ static SHAKE: [Beat; 6] = [
     Beat::new(0.36).translate(0.0, 0.0).easing(Easing::EASE_OUT),
 ];
 
-/// `window_h` caps the card's height; a card taller than the window scrolls its body.
-pub fn modal_overlay(s: &AppState, p: Palette, window_h: f32) -> Option<El> {
+/// The window's size caps the card's: a card wider than the window narrows, and one taller
+/// than it scrolls its body.
+pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32)) -> Option<El> {
     let modal = s.modal.as_ref()?;
     let card = match modal {
         ModalState::Editor(ed) => editor_modal(ed, p),
@@ -49,7 +50,10 @@ pub fn modal_overlay(s: &AppState, p: Palette, window_h: f32) -> Option<El> {
             .h_full()
             .center()
             .fill(p.modal_backdrop)
-            .child(card.max_h((window_h - 2.0 * MODAL_MARGIN).max(160.0))),
+            .child(
+                card.max_w((window_w - 2.0 * MODAL_MARGIN).max(280.0))
+                    .max_h((window_h - 2.0 * MODAL_MARGIN).max(160.0)),
+            ),
     )
 }
 

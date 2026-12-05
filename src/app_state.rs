@@ -256,6 +256,10 @@ pub struct AppState {
     /// The lock screen has to be seen to answer a request: the tray and the worker's wake-up
     /// open the window.
     pub wants_window: bool,
+    /// The sidebar is slid in over the panes (layouts too narrow to keep it docked).
+    pub sidebar_open: bool,
+    /// An un-maximize was requested and the window hasn't confirmed it yet.
+    pub unmaximize_pending: bool,
 }
 
 impl AppState {
@@ -298,6 +302,8 @@ impl AppState {
             lock: None,
             lock_on_check: true,
             wants_window: false,
+            sidebar_open: false,
+            unmaximize_pending: false,
         };
         state.request(WorkerRequest::RefreshVault);
         state.request(WorkerRequest::CheckUnlock);
@@ -384,6 +390,8 @@ impl AppState {
             lock: None,
             lock_on_check: false,
             wants_window: false,
+            sidebar_open: false,
+            unmaximize_pending: false,
         }
     }
 
@@ -744,6 +752,28 @@ impl AppState {
         self.show_raw = false;
         self.decrypting = true;
         self.request_decrypt(WorkerRequest::DecryptEntry { path });
+    }
+
+    /// Closes the open entry and wipes what was decrypted of it: the narrow layout's way back
+    /// to the list.
+    pub fn close_entry(&mut self) {
+        self.touch();
+        self.selected_path = None;
+        self.active_entry = None;
+        self.password_revealed = false;
+        self.show_raw = false;
+        self.decrypting = false;
+    }
+
+    /// passGUI doesn't maximize: whenever the window reports itself maximized (a title-bar
+    /// double-click, a maximize button or shortcut the compositor still offers), this says to
+    /// restore it, once per maximize, until the window confirms it is restored.
+    pub fn should_unmaximize(&mut self, maximized: bool) -> bool {
+        if !maximized {
+            self.unmaximize_pending = false;
+            return false;
+        }
+        !std::mem::replace(&mut self.unmaximize_pending, true)
     }
 
     pub fn copy_secret_text(&mut self, tx: &mut Tx, secret: &str, toast_msg: &str) {

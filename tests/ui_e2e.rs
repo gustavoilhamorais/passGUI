@@ -4,7 +4,7 @@ use passgui::app_state::{AppState, GeneratorMode, LockScreen, ModalState};
 use passgui::config::ThemeMode;
 use passgui::ui::lock::{self, OPEN_SECS};
 use passgui::ui::splash::{self, SPLASH_SECS};
-use passgui::ui::view;
+use passgui::ui::{DEFAULT_WINDOW, Layout, MAX_WINDOW, MIN_WINDOW, view};
 use passgui::unlock::UnlockMode;
 use passgui::vault::PassBackend;
 use rune::{Env, Key, Runtime, TextEdit};
@@ -203,7 +203,7 @@ fn settings_modal_fits_a_short_window() {
         system_dark: true,
         scale: 1.0,
     };
-    let mut rt = Runtime::new(AppState::demo(true), view, (900.0, WIN_H), env);
+    let mut rt = Runtime::new(AppState::demo(true), view, (Layout::WIDE_MIN_W, WIN_H), env);
     rt.frame(0.0);
     tap(&mut rt, "open-settings-btn");
     rt.frame(1.0);
@@ -535,4 +535,275 @@ fn keyring_dialog_checks_the_passphrase_before_switching() {
         !rt.state.is_locked(),
         "the vault stays open after switching"
     );
+}
+
+fn runtime_sized(state: AppState, size: (f32, f32)) -> Runtime<AppState> {
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(state, view, size, env);
+    rt.frame(0.0);
+    rt.frame(1.0);
+    rt
+}
+
+/// The drawn rect of `key`, asserted to lie inside a `w`-wide window (and, with `h`, inside its
+/// height too).
+fn assert_inside(rt: &Runtime<AppState>, key: &str, w: f32, h: Option<f32>) {
+    let Some((r, _)) = rt.presented(key) else {
+        panic!("'{key}' not drawn in a {w}pt-wide window");
+    };
+    assert!(
+        r[0] >= -0.5 && r[0] + r[2] <= w + 0.5,
+        "'{key}' {r:?} runs out of a {w}pt-wide window"
+    );
+    if let Some(h) = h {
+        assert!(
+            r[1] >= -0.5 && r[1] + r[3] <= h + 0.5,
+            "'{key}' {r:?} runs out of a {h}pt-tall window"
+        );
+    }
+}
+
+/// The size limits hold the default size, and every layout fits the limits.
+#[test]
+fn window_limits_bracket_the_default_and_the_layouts() {
+    assert!(MIN_WINDOW.0 <= DEFAULT_WINDOW.0 && DEFAULT_WINDOW.0 <= MAX_WINDOW.0);
+    assert!(MIN_WINDOW.1 <= DEFAULT_WINDOW.1 && DEFAULT_WINDOW.1 <= MAX_WINDOW.1);
+    assert_eq!(Layout::for_width(MIN_WINDOW.0), Layout::Narrow);
+    assert_eq!(Layout::for_width(Layout::COMPACT_MIN_W), Layout::Compact);
+    assert_eq!(Layout::for_width(DEFAULT_WINDOW.0), Layout::Wide);
+    assert_eq!(Layout::for_width(MAX_WINDOW.0), Layout::Wide);
+}
+
+/// From the smallest to the largest window, the panes for that width are the ones drawn and
+/// nothing of them runs out of the window.
+#[test]
+fn every_window_size_lays_the_panes_out_inside_it() {
+    let widths = [
+        MIN_WINDOW.0,
+        560.0,
+        Layout::COMPACT_MIN_W - 1.0,
+        Layout::COMPACT_MIN_W,
+        820.0,
+        Layout::WIDE_MIN_W - 1.0,
+        Layout::WIDE_MIN_W,
+        DEFAULT_WINDOW.0,
+        MAX_WINDOW.0,
+    ];
+    for w in widths {
+        for h in [MIN_WINDOW.1, DEFAULT_WINDOW.1, MAX_WINDOW.1] {
+            let rt = runtime_sized(AppState::demo(true), (w, h));
+            let layout = Layout::for_width(w);
+            let has = |k: &str| rt.find(k).is_some();
+            match layout {
+                Layout::Wide => {
+                    assert!(has("sidebar") && has("list-pane") && has("detail-pane"));
+                    assert!(!has("sidebar-toggle-btn") && !has("detail-back-btn"));
+                }
+                Layout::Compact => {
+                    assert!(!has("sidebar") && has("list-pane") && has("detail-pane"));
+                    assert!(has("sidebar-toggle-btn") && !has("detail-back-btn"));
+                }
+                Layout::Narrow => {
+                    // The demo has an entry open: it replaces the list.
+                    assert!(!has("sidebar") && !has("list-pane") && has("detail-pane"));
+                    assert!(has("detail-back-btn"));
+                }
+            }
+            // Chrome stays fully on screen; scrolled content only has to fit the width.
+            for key in [
+                "status-bar",
+                "detail-header",
+                "detail-back-btn",
+                "edit-entry-btn",
+                "delete-entry-btn",
+            ] {
+                if rt.find(key).is_some() {
+                    assert_inside(&rt, key, w, Some(h));
+                }
+            }
+            for key in [
+                "copy-password-btn",
+                "reveal-password-btn",
+                "copy-totp-btn",
+                "detail-title",
+            ] {
+                assert_inside(&rt, key, w, None);
+            }
+            if layout != Layout::Narrow {
+                for key in ["list-header", "sort-btn", "deep-search-btn", "search-bar"] {
+                    assert_inside(&rt, key, w, Some(h));
+                }
+            }
+            if layout == Layout::Wide {
+                for key in ["sidebar-footer", "open-settings-btn", "new-entry-btn"] {
+                    assert_inside(&rt, key, w, Some(h));
+                }
+            }
+        }
+    }
+}
+
+/// A narrow window shows one pane at a time: the open entry has a way back to the list, which
+/// closes it, and picking another entry opens it in the list's place.
+#[test]
+fn narrow_window_shows_the_list_or_the_entry() {
+    let mut rt = runtime_sized(AppState::demo(true), (MIN_WINDOW.0, 640.0));
+    assert!(rt.find("detail-pane").is_some() && rt.find("list-pane").is_none());
+
+    tap(&mut rt, "detail-back-btn");
+    assert_eq!(rt.state.selected_path, None);
+    assert!(
+        rt.state.active_entry.is_none(),
+        "going back keeps the entry decrypted"
+    );
+    rt.frame(1.0);
+    assert!(rt.find("list-pane").is_some() && rt.find("detail-pane").is_none());
+    assert_inside(&rt, "list-header", MIN_WINDOW.0, Some(640.0));
+    assert_inside(&rt, "sort-btn", MIN_WINDOW.0, Some(640.0));
+    assert_inside(&rt, "entry:work/acme-cloud", MIN_WINDOW.0, None);
+
+    tap(&mut rt, "entry:work/acme-cloud");
+    assert_eq!(rt.state.selected_path.as_deref(), Some("work/acme-cloud"));
+    rt.frame(1.0);
+    // No backend in the demo: the entry stays "decrypting", which still has the way back.
+    assert!(rt.find("detail-decrypting").is_some() && rt.find("list-pane").is_none());
+    tap(&mut rt, "detail-back-btn");
+    assert_eq!(rt.state.selected_path, None);
+
+    // Widening the window brings the panes back side by side, sidebar included.
+    rt.set_viewport(DEFAULT_WINDOW, 1.0);
+    rt.frame(2.0);
+    for key in ["sidebar", "list-pane", "detail-empty"] {
+        assert!(rt.find(key).is_some(), "{key} missing after widening");
+    }
+}
+
+/// Without room for the docked sidebar, its button slides it in over the panes; its actions,
+/// a press beside it, and Escape slide it away, and no press reaches the panes under it.
+#[test]
+fn compact_window_slides_the_sidebar_in() {
+    let (w, h) = (820.0, 640.0);
+    let mut rt = runtime_sized(AppState::demo(true), (w, h));
+    assert!(rt.find("sidebar").is_none());
+
+    tap(&mut rt, "sidebar-toggle-btn");
+    assert!(rt.state.sidebar_open);
+    rt.frame(1.0);
+    assert!(rt.find("sidebar-drawer").is_some());
+    assert_inside(&rt, "sidebar", w, Some(h));
+    assert_inside(&rt, "sidebar-footer", w, Some(h));
+
+    tap(&mut rt, "folder:work");
+    assert_eq!(rt.state.selected_folder.as_deref(), Some("work"));
+    assert!(
+        !rt.state.sidebar_open,
+        "picking a folder leaves the drawer open"
+    );
+    rt.frame(2.0);
+    assert!(rt.find("sidebar-drawer").is_none());
+
+    // A press beside the drawer closes it without selecting what lies under it.
+    tap(&mut rt, "sidebar-toggle-btn");
+    rt.frame(3.0);
+    let selected = rt.state.selected_path.clone();
+    let (x, y) = rt
+        .find("entry:work/ci-deploy-key")
+        .expect("list row under the scrim");
+    tap_at(&mut rt, x, y);
+    assert!(
+        !rt.state.sidebar_open,
+        "a press outside leaves the drawer open"
+    );
+    assert_eq!(
+        rt.state.selected_path, selected,
+        "the press reached the list"
+    );
+
+    // Escape closes it too.
+    tap(&mut rt, "sidebar-toggle-btn");
+    rt.frame(4.0);
+    assert!(rt.state.sidebar_open);
+    rt.key(Key::Escape.into());
+    rt.frame(5.0);
+    assert!(!rt.state.sidebar_open, "Escape leaves the drawer open");
+
+    // Its dialogs open with it out of the way.
+    tap(&mut rt, "sidebar-toggle-btn");
+    rt.frame(6.0);
+    tap(&mut rt, "open-settings-btn");
+    assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+    assert!(!rt.state.sidebar_open);
+}
+
+/// Opens one dialog on a state.
+type OpenDialog = fn(&mut AppState);
+
+/// Every dialog fits the smallest window, narrowing and scrolling as it must.
+#[test]
+fn every_dialog_fits_the_smallest_window() {
+    let (w, h) = MIN_WINDOW;
+    let dialogs: [(&str, OpenDialog); 6] = [
+        ("settings-modal", |s| s.modal = Some(ModalState::Settings)),
+        ("generator-modal", |s| {
+            let gm = passgui::app_state::GeneratorModal::new(
+                s.config.password_defaults.clone(),
+                s.config.passphrase_defaults.clone(),
+            );
+            s.modal = Some(ModalState::Generator(gm));
+        }),
+        ("editor-modal", |s| {
+            s.modal = Some(ModalState::Editor(Box::new(
+                passgui::app_state::EditorModal::new_entry(Some("work")),
+            )));
+        }),
+        ("confirm-delete-modal", |s| {
+            s.modal = Some(ModalState::ConfirmDelete {
+                path: "work/acme-cloud".into(),
+            });
+        }),
+        ("rename-modal", |s| {
+            s.modal = Some(ModalState::Rename(Box::new(
+                passgui::app_state::RenameModal {
+                    old_path: "work/acme-cloud".into(),
+                    new_path: TextEdit::new("work/acme-cloud"),
+                    duplicate: false,
+                },
+            )));
+        }),
+        ("keyring-modal", |s| s.open_keyring_modal()),
+    ];
+    for (key, open) in dialogs {
+        let mut rt = runtime_sized(AppState::demo(true), (w, h));
+        rt.update(|s, _| open(s));
+        rt.frame(2.0);
+        rt.frame(3.0);
+        assert_inside(&rt, key, w, Some(h));
+        assert_inside(&rt, &format!("{key}-x"), w, Some(h));
+    }
+}
+
+/// passGUI never stays maximized: each maximize the window reports is undone once, through
+/// the app's poll hook.
+#[test]
+fn a_maximized_window_is_restored() {
+    let mut s = AppState::demo(true);
+    assert!(!s.should_unmaximize(false));
+    assert!(s.should_unmaximize(true));
+    assert!(!s.should_unmaximize(true), "asked twice for one maximize");
+    assert!(!s.should_unmaximize(false));
+    assert!(s.should_unmaximize(true), "a second maximize is kept");
+
+    let mut rt = demo_runtime();
+    rt.poll = Some(passgui::ui::poll);
+    rt.frame(1.0);
+    assert!(!rt.state.unmaximize_pending);
+    rt.set_maximized(true);
+    rt.frame(2.0);
+    assert!(rt.state.unmaximize_pending, "poll ignored the maximize");
+    rt.set_maximized(false);
+    rt.frame(3.0);
+    assert!(!rt.state.unmaximize_pending);
 }

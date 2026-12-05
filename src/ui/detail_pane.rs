@@ -2,6 +2,7 @@ use crate::app_state::{AppState, EditorModal, ModalState, RenameModal};
 use crate::generator::assess_strength;
 use crate::pass_format::{EntryKind, ParsedEntry};
 use crate::totp::TotpConfig;
+use crate::ui::Layout;
 use crate::ui::glyphs;
 use crate::ui::icons::brand_mark_pixels;
 use crate::ui::kit::{self, RADIUS_LG, Tone};
@@ -10,47 +11,78 @@ use rune::{Align, El, Icon, ScrollSpec, TextEdit, col, el, icon, row, text};
 
 const CONTENT_MAX_W: f32 = 720.0;
 
-pub fn detail_pane(s: &AppState, p: Palette) -> El {
+/// The open entry, or what stands in for it. In the narrow layout it replaces the list, so
+/// every state it shows has a way back.
+pub fn detail_pane(s: &AppState, p: Palette, layout: Layout) -> El {
     let Some(path) = &s.selected_path else {
         return empty_hero(s, p);
     };
+    let narrow = layout == Layout::Narrow;
 
     if s.decrypting {
-        return centered_state(
-            "detail-decrypting",
-            &glyphs::KEY,
-            p.accent_fg,
-            "Decrypting…",
-            &format!("Waiting for gpg-agent to open {path}"),
-            None,
+        return with_back(
+            narrow,
             p,
+            centered_state(
+                "detail-decrypting",
+                &glyphs::KEY,
+                p.accent_fg,
+                "Decrypting…",
+                &format!("Waiting for gpg-agent to open {path}"),
+                None,
+                p,
+            ),
         );
     }
 
     let Some(entry) = &s.active_entry else {
         let p_clone = path.clone();
-        return centered_state(
-            "detail-locked",
-            &glyphs::LOCK,
-            p.text_muted,
-            path,
-            "This entry is encrypted. Decrypt it with your GPG key to view it.",
-            Some(
-                kit::button(
-                    "unlock-entry-btn",
-                    "Decrypt",
-                    Some(&glyphs::KEY),
-                    Tone::Primary,
-                    p,
-                )
-                .label("Decrypt Entry")
-                .on_press(move |s: &mut AppState| s.select_entry(p_clone.clone())),
-            ),
+        return with_back(
+            narrow,
             p,
+            centered_state(
+                "detail-locked",
+                &glyphs::LOCK,
+                p.text_muted,
+                path,
+                "This entry is encrypted. Decrypt it with your GPG key to view it.",
+                Some(
+                    kit::button(
+                        "unlock-entry-btn",
+                        "Decrypt",
+                        Some(&glyphs::KEY),
+                        Tone::Primary,
+                        p,
+                    )
+                    .label("Decrypt Entry")
+                    .on_press(move |s: &mut AppState| s.select_entry(p_clone.clone())),
+                ),
+                p,
+            ),
         );
     };
 
-    render_entry_detail(path, entry, s, p)
+    render_entry_detail(path, entry, s, p, narrow)
+}
+
+/// Back to the list, closing the entry (narrow layout).
+fn back_button(p: Palette) -> El {
+    kit::icon_button(
+        "detail-back-btn",
+        &glyphs::CHEVRON_LEFT,
+        "Back to the list",
+        p,
+    )
+    .on_press(|s: &mut AppState| s.close_entry())
+}
+
+/// A centred state with the back button over its top-left corner when `narrow`.
+fn with_back(narrow: bool, p: Palette, state: El) -> El {
+    if narrow {
+        state.child(back_button(p).absolute(12.0, 19.0))
+    } else {
+        state
+    }
 }
 
 fn centered_state(
@@ -161,7 +193,13 @@ fn kind_glyph(kind: EntryKind) -> &'static Icon {
     }
 }
 
-fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette) -> El {
+fn render_entry_detail(
+    path: &str,
+    entry: &ParsedEntry,
+    s: &AppState,
+    p: Palette,
+    narrow: bool,
+) -> El {
     let (folder, title) = match path.rsplit_once('/') {
         Some((f, n)) => (f, n),
         None => ("", path),
@@ -173,37 +211,39 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
     let path_for_dup = path.to_owned();
     let path_for_del = path.to_owned();
 
-    let breadcrumb = {
-        let mut b = row()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(6.0)
-            .center_y()
-            .child(icon(&glyphs::FOLDER, 14.0).color(p.text_faint));
-        let crumbs: Vec<&str> = if folder.is_empty() {
-            vec!["Root"]
-        } else {
-            folder.split('/').collect()
-        };
-        for (i, c) in crumbs.iter().enumerate() {
-            if i > 0 {
-                b = b.child(text("/").font(font::CAPTION).color(p.text_faint));
-            }
-            b = b.child(
-                text((*c).to_owned())
-                    .font(font::CAPTION)
-                    .color(p.text_muted),
-            );
-        }
-        b
+    // One text, so a deep folder truncates instead of running under the toolbar's buttons.
+    let crumbs = if folder.is_empty() {
+        "Root".to_owned()
+    } else {
+        folder.split('/').collect::<Vec<_>>().join(" / ")
     };
+    let breadcrumb = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(6.0)
+        .center_y()
+        .child(icon(&glyphs::FOLDER, 14.0).color(p.text_faint))
+        .child(
+            text(crumbs)
+                .key("detail-breadcrumb")
+                .font(font::CAPTION)
+                .color(p.text_muted)
+                .min_w(0.0)
+                .truncate(),
+        );
 
-    let toolbar = row()
+    let mut toolbar = row()
         .key("detail-header")
         .w_full()
+        // Its buttons end where the fields below end, not at a wide window's far edge.
+        .max_w(CONTENT_MAX_W)
         .h(52.0)
         .gap(4.0)
-        .center_y()
+        .center_y();
+    if narrow {
+        toolbar = toolbar.child(back_button(p)).child(el().w(2.0));
+    }
+    let toolbar = toolbar
         .child(breadcrumb)
         .child(
             kit::button(
@@ -363,8 +403,8 @@ fn render_entry_detail(path: &str, entry: &ParsedEntry, s: &AppState, p: Palette
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .pl(28.0)
-        .pr(20.0)
+        .pl(if narrow { 12.0 } else { 28.0 })
+        .pr(if narrow { 8.0 } else { 20.0 })
         .pt(8.0)
         .fill(p.bg)
         .child(toolbar)

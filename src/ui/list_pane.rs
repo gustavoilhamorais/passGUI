@@ -1,4 +1,5 @@
 use crate::app_state::AppState;
+use crate::ui::Layout;
 use crate::ui::glyphs;
 use crate::ui::kit::{self, RADIUS, RADIUS_LG};
 use crate::ui::theme::{Palette, font};
@@ -9,9 +10,14 @@ use rune::{
 };
 
 const WINDOW_ROWS: usize = 60;
-pub const LIST_W: f32 = 330.0;
 
-pub fn list_pane(s: &AppState, p: Palette, live_indices: &[usize]) -> El {
+pub fn list_pane(
+    s: &AppState,
+    p: Palette,
+    live_indices: &[usize],
+    layout: Layout,
+    window_w: f32,
+) -> El {
     let title = if s.deep_search_active {
         "Deep search".to_owned()
     } else {
@@ -39,12 +45,25 @@ pub fn list_pane(s: &AppState, p: Palette, live_indices: &[usize]) -> El {
         SortMode::RecentlyModified => "Recent",
     };
 
-    let header = row()
+    let mut header = row()
         .key("list-header")
         .w_full()
         .h(52.0)
         .gap(8.0)
-        .center_y()
+        .center_y();
+    // Without the docked sidebar, its folders and tools slide in from here.
+    if layout != Layout::Wide {
+        header = header.child(
+            kit::icon_button(
+                "sidebar-toggle-btn",
+                &glyphs::SIDEBAR,
+                "Folders and tools",
+                p,
+            )
+            .on_press(|s: &mut AppState| s.sidebar_open = true),
+        );
+    }
+    let header = header
         .child(
             col()
                 .grow(1.0)
@@ -244,10 +263,12 @@ pub fn list_pane(s: &AppState, p: Palette, live_indices: &[usize]) -> El {
         }
     }
 
-    col()
-        .key("list-pane")
-        .w(LIST_W)
-        .h_full()
+    let pane = col().key("list-pane");
+    let pane = match layout.list_width(window_w) {
+        Some(w) => pane.w(w),
+        None => pane.grow(1.0).min_w(0.0),
+    };
+    pane.h_full()
         .px(12.0)
         .pt(8.0)
         .gap(8.0)

@@ -5,7 +5,7 @@ use crate::ui::kit::{self, RADIUS, RADIUS_LG, Tone};
 use crate::ui::theme::{Palette, font};
 use crate::unlock::UnlockMode;
 use crate::worker::WorkerRequest;
-use rune::{Color, Cursor, El, Icon, ScrollSpec, col, el, icon, row, text};
+use rune::{Color, Cursor, Edge, El, Icon, ScrollSpec, Transition, col, el, icon, row, text};
 
 pub const SIDEBAR_W: f32 = 236.0;
 
@@ -50,6 +50,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
     .h(36.0)
     .help("New item (Ctrl+N)")
     .on_press(|s: &mut AppState| {
+        s.sidebar_open = false;
         let modal = EditorModal::new_entry(s.selected_folder.as_deref());
         s.modal = Some(ModalState::Editor(Box::new(modal)));
     });
@@ -65,6 +66,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         p,
     )
     .on_press(|s: &mut AppState| {
+        s.sidebar_open = false;
         s.selected_folder = None;
         s.deep_search_active = false;
         s.list_scroll_start = 0;
@@ -87,6 +89,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
             )
             .label(format!("Folder {}", folder.name))
             .on_press(move |s: &mut AppState| {
+                s.sidebar_open = false;
                 s.selected_folder = Some(folder_path.clone());
                 s.deep_search_active = false;
                 s.list_scroll_start = 0;
@@ -115,6 +118,7 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
     )
     .help("Password generator (Ctrl+G)")
     .on_press(|s: &mut AppState| {
+        s.sidebar_open = false;
         let gm = GeneratorModal::new(
             s.config.password_defaults.clone(),
             s.config.passphrase_defaults.clone(),
@@ -162,6 +166,22 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
     root.child(footer(p))
 }
 
+/// The sidebar slid in over the panes, for windows too narrow to keep it docked. A press
+/// outside it, Escape, or any of its actions slides it away.
+pub fn sidebar_drawer(s: &AppState, p: Palette) -> El {
+    el().key("sidebar-drawer")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(p.modal_backdrop)
+        .transition(Transition::opacity())
+        .child(
+            sidebar(s, p)
+                .label("Sidebar")
+                .shadow(24.0, 64.0, p.shadow)
+                .modal(true, |s: &mut AppState| s.sidebar_open = false)
+                .transition(Transition::move_edge(Edge::Leading)),
+        )
+}
+
 /// Shown while the desktop keyring unlocks the vault: locking can't keep it shut.
 fn keyring_warning(p: Palette) -> El {
     row()
@@ -180,7 +200,10 @@ fn keyring_warning(p: Palette) -> El {
         .hover_brightness(1.08)
         .press_brightness(0.95)
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut AppState| s.open_keyring_modal())
+        .on_press(|s: &mut AppState| {
+            s.sidebar_open = false;
+            s.open_keyring_modal();
+        })
         .child(icon(&glyphs::ALERT, 16.0).color(p.warning))
         .child(
             col()
@@ -361,7 +384,10 @@ fn footer(p: Palette) -> El {
             .grow(1.0)
             .justify_start()
             .help("Lock vault and clear the gpg-agent cache (Ctrl+L)")
-            .on_press_tx(|s: &mut AppState, tx| s.lock_vault(Some(tx))),
+            .on_press_tx(|s: &mut AppState, tx| {
+                s.sidebar_open = false;
+                s.lock_vault(Some(tx));
+            }),
         )
         .child(
             kit::icon_button(
@@ -372,6 +398,9 @@ fn footer(p: Palette) -> El {
             )
             .size(32.0, 32.0)
             .radius(RADIUS)
-            .on_press(|s: &mut AppState| s.modal = Some(ModalState::Settings)),
+            .on_press(|s: &mut AppState| {
+                s.sidebar_open = false;
+                s.modal = Some(ModalState::Settings);
+            }),
         )
 }
