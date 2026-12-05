@@ -20,7 +20,7 @@ export const CONFIG = {
   SUPPORT_URL: 'https://github.com/gustavoilhamorais/passGUI',  // swap to a donation page later
   SUPPORT_KIND: 'star',          // 'star' | 'donate' — switches the support CTA micro-copy
   SPONSOR_CONTACT_URL: 'https://x.com/ilhamorais',
-  SITE_ORIGIN: 'https://TODO-domain.example',   // maintainer to set; used for og:url/og:image
+  SITE_ORIGIN: 'https://passgui.com',   // used for og:url/og:image
 };
 
 /** The URL for a CONFIG key, or null. */
