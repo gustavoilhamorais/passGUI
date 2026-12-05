@@ -5,14 +5,15 @@
 //! user. passGUI itself only checks which keygrips have an item and deletes them when the user
 //! asks for the passphrase to be required again (`unlock::require_passphrase`).
 
-use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
-use security_framework::passwords::{
-    delete_generic_password, get_generic_password, set_generic_password,
-};
+use core_foundation::data::CFData;
+use security_framework::item::{ItemAddOptions, ItemAddValue, ItemClass, ItemSearchOptions, Limit};
+use security_framework::passwords::{delete_generic_password, get_generic_password};
 use zeroize::Zeroizing;
 
 /// `errSecItemNotFound`.
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
+/// `errSecDuplicateItem`.
+const ERR_SEC_DUPLICATE_ITEM: i32 = -25299;
 
 /// Keychain service name of every item; the account is the keygrip.
 pub const SERVICE: &str = "passGUI GnuPG passphrase";
@@ -54,16 +55,27 @@ pub fn get(keygrip: &str) -> Option<Zeroizing<String>> {
 
 /// Saves the passphrase for `keygrip` in a new item.
 ///
-/// Any existing item is deleted first and never updated in place: an item another program
-/// planted under this name keeps its own access list on update, which could let that program
-/// read the passphrase saved into it. A new item's access list trusts only this binary. If the
-/// old item can't be deleted, nothing is saved.
+/// Never updates an item in place: an item another program planted under this name keeps its
+/// own access list on update, which could let that program read the passphrase saved into it.
+/// So the old item is deleted and the new one goes in with `SecItemAdd` alone; a duplicate
+/// (an item that reappeared in between) fails the save instead of being updated. A new item's
+/// access list trusts only the binary that created it.
 pub fn set(keygrip: &str, passphrase: &str) -> Result<(), String> {
     delete(keygrip)?;
-    if contains(keygrip) {
-        return Err("an existing Keychain item could not be replaced".to_owned());
-    }
-    set_generic_password(SERVICE, keygrip, passphrase.as_bytes()).map_err(|e| e.to_string())
+    let mut item = ItemAddOptions::new(ItemAddValue::Data {
+        class: ItemClass::generic_password(),
+        data: CFData::from_buffer(passphrase.as_bytes()),
+    });
+    item.set_service(SERVICE)
+        .set_account_name(keygrip)
+        .set_label(SERVICE);
+    item.add().map_err(|e| {
+        if e.code() == ERR_SEC_DUPLICATE_ITEM {
+            "a Keychain item for this key appeared while saving; not saved".to_owned()
+        } else {
+            e.to_string()
+        }
+    })
 }
 
 /// Deletes the item for `keygrip`; a missing item is not an error.

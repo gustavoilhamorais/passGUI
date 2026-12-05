@@ -137,19 +137,60 @@ mod macos {
         }
     }
 
-    /// Whether the parent process is gpg-agent (by its executable's name).
+    /// Where GnuPG installs put gpg-agent: Homebrew (Apple Silicon, Intel), MacPorts, GPG Suite.
+    const GPG_AGENT_DIRS: &[&str] = &[
+        "/opt/homebrew/Cellar/gnupg/",
+        "/usr/local/Cellar/gnupg/",
+        "/opt/local/bin/",
+        "/usr/local/MacGPG2/bin/",
+    ];
+
+    /// Whether the parent process is a gpg-agent from a known GnuPG install, judged by the
+    /// kernel's record of its executable (`proc_pidpath`), not by a name it could choose.
+    ///
+    /// This keeps other programs from running `passgui-pinentry` to get a passphrase. It is not
+    /// a defence against malware that can already rewrite the GnuPG install itself (Homebrew's
+    /// prefix belongs to the user); that malware could replace gpg-agent or gpg anyway.
     fn started_by_gpg_agent() -> bool {
-        let ppid = std::os::unix::process::parent_id();
-        Command::new("/bin/ps")
-            .args(["-o", "comm=", "-p", &ppid.to_string()])
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .is_some_and(|comm| {
-                std::path::Path::new(comm.trim())
-                    .file_name()
-                    .is_some_and(|n| n == "gpg-agent")
-            })
+        parent_executable().is_some_and(|path| is_trusted_gpg_agent(&path))
+    }
+
+    fn is_trusted_gpg_agent(path: &std::path::Path) -> bool {
+        path.file_name().is_some_and(|n| n == "gpg-agent")
+            && GPG_AGENT_DIRS.iter().any(|dir| path.starts_with(dir))
+    }
+
+    fn parent_executable() -> Option<PathBuf> {
+        let ppid = i32::try_from(std::os::unix::process::parent_id()).ok()?;
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: `buf` is writable for its whole length, which is what we pass.
+        let len = unsafe {
+            libc::proc_pidpath(ppid, buf.as_mut_ptr().cast(), buf.len() as u32)
+        };
+        if len <= 0 {
+            return None;
+        }
+        buf.truncate(len as usize);
+        let path = PathBuf::from(String::from_utf8(buf).ok()?);
+        std::fs::canonicalize(&path).ok()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::is_trusted_gpg_agent;
+        use std::path::Path;
+
+        #[test]
+        fn trusts_gpg_agent_only_from_gnupg_installs() {
+            assert!(is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg-agent"
+            )));
+            assert!(is_trusted_gpg_agent(Path::new("/usr/local/MacGPG2/bin/gpg-agent")));
+            assert!(!is_trusted_gpg_agent(Path::new("/tmp/evil/gpg-agent")));
+            assert!(!is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg"
+            )));
+        }
     }
 
     pub fn run() -> i32 {
