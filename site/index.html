@@ -1,0 +1,1555 @@
+<!doctype html>
+<html lang="en" data-lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>passGUI: your passwords, safe at home. Free for everyone.</title>
+  <meta name="description" content="A free password app for Linux and Mac that keeps every password on your own computer. No account, no subscription, no tracking.">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0E121B">
+  <meta name="apple-mobile-web-app-title" content="passGUI">
+  <!-- Open Graph / Twitter. The maintainer sets the domain (CONFIG.SITE_ORIGIN, spec §13.2). -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="passGUI">
+  <meta property="og:title" content="passGUI: your passwords, safe at home">
+  <meta property="og:description" content="Free for everyone. Your passwords stay on your own computer: no account, no subscription, nothing phoning home.">
+  <meta property="og:url" content="https://TODO-domain.example/">
+  <meta property="og:image" content="https://TODO-domain.example/assets/og/passgui-og-1.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Pip, a little brass key with a friendly face, waves next to the passGUI name and the line &quot;Your passwords, safe at home.&quot;">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="passGUI: your passwords, safe at home">
+  <meta name="twitter:description" content="Free for everyone. Your passwords stay on your own computer: no account, no subscription, nothing phoning home.">
+  <meta name="twitter:image" content="https://TODO-domain.example/assets/og/passgui-og-1.png">
+  <meta name="twitter:image:alt" content="Pip, a little brass key with a friendly face, waves next to the passGUI name and the line &quot;Your passwords, safe at home.&quot;">
+  <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/fraunces-soft-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="assets/shots/vault-dark-1600.webp" imagesrcset="assets/shots/vault-dark-800.webp 800w, assets/shots/vault-dark-1600.webp 1600w" imagesizes="(min-width: 1024px) 50vw, 92vw" fetchpriority="high">
+  <script src="js/boot.js"></script>
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/bg.css">
+  <link rel="stylesheet" href="css/characters.css">
+  <link rel="stylesheet" href="css/sections/hero.css">
+  <link rel="stylesheet" href="css/sections/why.css">
+  <link rel="stylesheet" href="css/sections/how.css">
+  <link rel="stylesheet" href="css/sections/features.css">
+  <link rel="stylesheet" href="css/sections/look.css">
+  <link rel="stylesheet" href="css/sections/catch.css">
+  <link rel="stylesheet" href="css/sections/yours.css">
+  <link rel="stylesheet" href="css/sections/built-on.css">
+  <link rel="stylesheet" href="css/sections/faq.css">
+  <link rel="stylesheet" href="css/sections/support.css">
+  <link rel="stylesheet" href="css/sections/download.css">
+  <script type="module" src="js/main.js"></script>
+  <!-- main.js's static imports, fetched in parallel instead of after main.js -->
+  <link rel="modulepreload" href="js/config.js">
+  <link rel="modulepreload" href="js/motion.js">
+  <link rel="modulepreload" href="js/i18n.js">
+  <link rel="modulepreload" href="js/strings/core.js">
+  <link rel="modulepreload" href="js/os.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/scenes.js">
+</head>
+<body>
+<div id="bg" aria-hidden="true">
+  <div class="bg-underlay"><div class="bg-underlay__a mood-warm"></div><div class="bg-underlay__b mood-warm"></div></div>
+  <canvas id="bg-canvas"></canvas>
+</div>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="bm-tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A3346"/><stop offset="1" stop-color="#0E121B"/></linearGradient>
+    <radialGradient id="bm-glow" cx="0.6" cy="0.38" r="0.55"><stop offset="0" stop-color="#F2C063" stop-opacity="0.22"/><stop offset="1" stop-color="#F2C063" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bm-brass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE3A3"/><stop offset="0.45" stop-color="#F0BC58"/><stop offset="1" stop-color="#C98A2B"/></linearGradient>
+  </defs>
+  <!-- passGUI mark (assets/brand/passgui.svg without its blur filters), cropped to the tile -->
+  <symbol id="brand-mark" viewBox="32 32 448 448"><rect x="32" y="32" width="448" height="448" rx="104" fill="url(#bm-tile)"/><rect x="32" y="32" width="448" height="448" rx="104" fill="url(#bm-glow)"/><rect x="33" y="33" width="446" height="446" rx="103" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="2"/><g transform="translate(256 260) scale(0.86) translate(-256 -256)"><path fill="#05070C" opacity="0.3" transform="translate(0 10)" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/><path fill="url(#bm-brass)" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/></g></symbol>
+  <symbol id="pkey" viewBox="96 96 320 320"><path fill="url(#bm-brass)" stroke="#5A3A10" stroke-opacity=".5" stroke-width="10" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/></symbol>
+  <!-- UI icons: Lucide geometry (ISC). Brand marks: Simple Icons (CC0). -->
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+  <symbol id="i-languages" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4.5v15a1 1 0 0 0 1.5.86l12.6-7.5a1 1 0 0 0 0-1.72L7.5 3.64A1 1 0 0 0 6 4.5z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-file-lock" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><rect width="8" height="6" x="8" y="12" rx="1"/><path d="M10 12v-2a2 2 0 1 1 4 0v2"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></symbol>
+  <symbol id="i-share-2" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></symbol>
+  <symbol id="i-bug" viewBox="0 0 24 24"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+  <symbol id="i-heart-handshake" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M12 5 9.04 7.96a2.17 2.17 0 0 0 0 3.08c.82.82 2.13.85 3 .07l2.07-1.9a2.82 2.82 0 0 1 3.79 0l2.96 2.66"/><path d="m18 15-2-2"/><path d="m15 18-2-2"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></symbol>
+  <symbol id="i-x-close" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+  <symbol id="i-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="i-apple" viewBox="0 0 24 24"><path d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"/><path d="M10 2c1 .5 2 2 2 5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-dice-5" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M16 8h.01"/><path d="M8 8h.01"/><path d="M8 16h.01"/><path d="M16 16h.01"/><path d="M12 12h.01"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></symbol>
+</svg>
+<div class="vh-probe" aria-hidden="true"></div>
+<div id="top" tabindex="-1"></div>
+<a class="skip-link" href="#main" data-i18n="core.skip">Skip to content</a>
+
+<header class="site-header is-start">
+  <div class="hdr">
+    <a class="hdr__brand" href="#top" aria-label="passGUI, back to top" data-i18n-attr="aria-label:core.logo_label">
+      <svg class="brand-tile" aria-hidden="true" focusable="false"><use href="#brand-mark"/></svg>
+      <span class="wordmark" aria-hidden="true">pass<span>GUI</span></span>
+    </a>
+    <nav class="hdr__nav" aria-label="Main" data-i18n-attr="aria-label:core.nav_label">
+      <a href="#how" data-nav="how" data-i18n="core.nav.how">How it works</a>
+      <a href="#features" data-nav="features" data-i18n="core.nav.features">Features</a>
+      <a href="#faq" data-nav="faq" data-i18n="core.nav.faq">Questions</a>
+      <a href="#support" data-nav="support" data-i18n="core.nav.support">Supporters</a>
+    </nav>
+    <div class="hdr__tools">
+      <div class="lang-toggle" role="group" aria-label="Language" data-i18n-attr="aria-label:core.lang_group">
+        <button type="button" data-lang-set="en" lang="en" aria-label="EN, English" aria-pressed="true">EN</button>
+        <button type="button" data-lang-set="pt" lang="pt-BR" aria-label="PT, Português (Brasil)" aria-pressed="false">PT</button>
+      </div>
+      <button type="button" class="icon-btn" data-action="pause" aria-pressed="false" aria-label="Pause animations" data-i18n-attr="aria-label:core.pause">
+        <svg class="ico ico-pause" aria-hidden="true" focusable="false"><use href="#i-pause"/></svg>
+        <svg class="ico ico-play" aria-hidden="true" focusable="false"><use href="#i-play"/></svg>
+      </button>
+      <a class="icon-btn" href="https://github.com/gustavoilhamorais/passGUI" data-href="REPO_URL" rel="noopener" aria-label="passGUI on GitHub" data-i18n-attr="aria-label:core.github">
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-github"/></svg>
+      </a>
+      <a class="icon-btn" href="https://x.com/ilhamorais" data-href="X_URL" rel="noopener" aria-label="@ilhamorais on X" data-i18n-attr="aria-label:core.x">
+        <svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-x"/></svg>
+      </a>
+      <a class="btn btn--sm btn--pill" href="#download">
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg>
+        <span data-i18n="core.download">Download</span>
+      </a>
+    </div>
+    <a class="btn btn--sm btn--pill hdr__get" href="#download" data-i18n="core.download_sm">Get it</a>
+    <button type="button" class="icon-btn hdr__menu-btn" aria-expanded="false" aria-controls="hdr-menu" aria-label="Open menu" data-i18n-attr="aria-label:core.menu_open">
+      <svg class="ico ico-menu" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>
+      <svg class="ico ico-close" aria-hidden="true" focusable="false"><use href="#i-x-close"/></svg>
+    </button>
+  </div>
+  <div class="hdr-sheet" id="hdr-menu" hidden>
+    <nav aria-label="Main" data-i18n-attr="aria-label:core.nav_label">
+      <a href="#how"><span data-i18n="core.nav.how">How it works</span><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg></a>
+      <a href="#features"><span data-i18n="core.nav.features">Features</span><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg></a>
+      <a href="#faq"><span data-i18n="core.nav.faq">Questions</span><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg></a>
+      <a href="#support"><span data-i18n="core.nav.support">Supporters</span><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg></a>
+    </nav>
+    <div class="hdr-sheet__row">
+      <div class="lang-toggle" role="group" aria-label="Language" data-i18n-attr="aria-label:core.lang_group">
+        <button type="button" data-lang-set="en" lang="en" aria-label="EN, English" aria-pressed="true">EN</button>
+        <button type="button" data-lang-set="pt" lang="pt-BR" aria-label="PT, Português (Brasil)" aria-pressed="false">PT</button>
+      </div>
+      <button type="button" class="icon-btn" data-action="pause" aria-pressed="false" aria-label="Pause animations" data-i18n-attr="aria-label:core.pause">
+        <svg class="ico ico-pause" aria-hidden="true" focusable="false"><use href="#i-pause"/></svg>
+        <svg class="ico ico-play" aria-hidden="true" focusable="false"><use href="#i-play"/></svg>
+      </button>
+      <a class="icon-btn" href="https://github.com/gustavoilhamorais/passGUI" data-href="REPO_URL" rel="noopener" aria-label="passGUI on GitHub" data-i18n-attr="aria-label:core.github">
+        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-github"/></svg>
+      </a>
+      <a class="icon-btn" href="https://x.com/ilhamorais" data-href="X_URL" rel="noopener" aria-label="@ilhamorais on X" data-i18n-attr="aria-label:core.x">
+        <svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-x"/></svg>
+      </a>
+    </div>
+  </div>
+  <div class="hdr-progress" aria-hidden="true">
+    <div class="hdr-progress__bar"></div>
+    <div class="hdr-progress__rider"><svg class="hdr-progress__key" focusable="false"><use href="#pkey"/></svg></div>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section id="hero" class="scene" data-mood="warm" data-exit="iris" data-mood-flip="0.97" data-mood-flip-sm="0.99"
+           style="--exit-svh:90; --exit-svh-sm:70" aria-labelledby="hero-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content hero__content">
+          <div class="container hero__grid">
+            <div class="hero__copy">
+              <p class="overline pill hero__overline reveal reveal--up" data-i18n="hero.overline">Free&nbsp;· For everyone&nbsp;· No trackers</p>
+              <h1 id="hero-title" class="hero__title reveal reveal--mask">
+                <span class="line"><span data-i18n="hero.title_a">Your passwords,</span></span>
+                <span class="line"><span data-i18n="hero.title_b">safe at home.</span></span>
+              </h1>
+              <p class="lead hero__sub reveal reveal--up" data-i18n="hero.sub">A free app that keeps every password on your own computer, locked with a key only you hold. No account. No subscription. Nothing to cancel.</p>
+              <div class="hero__cta">
+                <a class="btn btn--lg hero__primary" href="#download" data-cta-primary>
+                  <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg>
+                  <span data-i18n="cta.unknown.label">Download free</span>
+                </a>
+                <a class="btn btn--lg btn--ghost hero__secondary" href="#features" data-i18n="hero.cta_secondary">Try it on this page ↓</a>
+                <p class="hero__micro"><span data-i18n="cta.unknown.micro">No account · For Linux and Mac</span></p>
+                <p class="hero__arm" hidden></p>
+              </div>
+              <div class="hero__meta reveal reveal--up">
+                <p class="hero__proof">
+                  <svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-shield-check"/></svg>
+                  <span data-i18n="hero.proof">This page has no trackers. Neither does the app.</span>
+                </p>
+                <p class="hero__version">
+                  <span class="sr-only" data-i18n="hero.version_label">Version 0.2.0, for Linux and macOS</span>
+                  <span class="hero__version-tag" aria-hidden="true" data-i18n="hero.version">v0.2.0 · Linux · macOS</span>
+                </p>
+              </div>
+            </div>
+            <div class="hero__art">
+              <div class="hero__window">
+                <div class="hero__glass">
+                  <div class="hero__bar" aria-hidden="true"><i></i><i></i></div>
+                  <img class="hero__shot" src="assets/shots/vault-dark-1600.webp"
+                       srcset="assets/shots/vault-dark-800.webp 800w, assets/shots/vault-dark-1600.webp 1600w"
+                       sizes="(min-width: 1024px) 50vw, 92vw" width="2400" height="1520"
+                       loading="eager" fetchpriority="high" decoding="async"
+                       alt="passGUI in dark mode: folders on the left, a list of logins in the middle, and an open login with its password hidden, a strength meter and a 6-digit login code."
+                       data-i18n-attr="alt:hero.shot_alt">
+                </div>
+                <div class="hero__pip" aria-hidden="true">
+                  <span class="hero__face"></span>
+                  <span class="hero__bubble"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <div class="hero__iris paper-surface"></div>
+        <svg class="hero__ring" focusable="false"><circle class="hero__ring-b" r="1"/><circle class="hero__ring-a" r="1"/></svg>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="why" class="scene" data-mood="paper" data-exit="tide" data-mood-flip="0.89"
+           style="--hold-svh:140; --hold-svh-sm:100; --exit-svh:80; --exit-svh-sm:60" aria-labelledby="why-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content why">
+          <div class="why__col why__main">
+            <p class="overline why__over" data-i18n="why.overline">A simple idea</p>
+            <h2 id="why-title" class="why__title">
+              <span class="sr-only" data-i18n="why.sr_title">Some things belong to everyone. Water from the fountain. Books at the library. A bench in the square. And a safe place for your passwords.</span>
+              <span class="why__lines" aria-hidden="true">
+                <span class="why__line why__l1"><span class="why__text"><span class="w">Some</span> <span class="w">things</span> <span class="w">belong</span> <span class="w">to</span> <span class="w"><span class="hl">everyone</span>.</span></span></span>
+                <span class="why__line why__l2"><svg class="why__ico" viewBox="0 0 240 240" focusable="false"><path class="i-ink" pathLength="1" d="M78 212H162M102 212V146M138 212V146"/><path class="i-ink" pathLength="1" d="M58 116H182M64 116C68 138 90 148 120 148C150 148 172 138 176 116"/><path class="i-ink" pathLength="1" d="M108 116V102Q108 94 116 94H124"/><path class="i-sub" pathLength="1" d="M126 92C130 50 168 46 168 108"/><path class="i-sub" pathLength="1" d="M128 94C138 70 154 68 158 104"/></svg><span class="why__text"><span class="w">Water</span> <span class="w">from</span> <span class="w">the</span> <span class="w">fountain.</span></span></span>
+                <span class="why__line why__l3"><svg class="why__ico" viewBox="0 0 240 240" focusable="false"><path class="i-ink" pathLength="1" d="M44 94L120 48L196 94Z"/><path class="i-ink" pathLength="1" d="M44 108H196"/><path class="i-ink" pathLength="1" d="M64 120H84V182H64ZM110 120H130V182H110ZM156 120H176V182H156Z"/><path class="i-ink" pathLength="1" d="M36 198H204M28 214H212"/><path class="i-sub" pathLength="1" d="M98 82C106 74 114 74 120 80C126 74 134 74 142 82M120 80V86"/></svg><span class="why__text"><span class="w">Books</span> <span class="w">at</span> <span class="w">the</span> <span class="w">library.</span></span></span>
+                <span class="why__line why__l4"><svg class="why__ico" viewBox="0 0 240 240" focusable="false"><path class="i-ink" pathLength="1" d="M66 84V156M174 84V156"/><path class="i-ink" pathLength="1" d="M46 172H194M62 172V208M178 172V208"/><path class="i-sub" pathLength="1" d="M48 98H192M48 124H192"/><path class="i-sub" pathLength="1" d="M38 156H202"/></svg><span class="why__text"><span class="w">A</span> <span class="w">bench</span> <span class="w">in</span> <span class="w">the</span> <span class="w">square.</span></span></span>
+                <span class="why__line why__l5"><span class="why__text"><span class="w">And</span> <span class="w">a</span> <span class="w">safe</span> <span class="w">place</span> <span class="w">for</span>&nbsp;<span class="w">your</span>&nbsp;<span class="w"><span class="hl">passwords</span>.</span></span>&#8288;<span class="why__pip"></span></span>
+              </span>
+            </h2>
+            <p class="lead why__coda" data-i18n="why.coda"><span class="why__coda-a">No sign-ups, no fees, no fine print.</span> Staying safe online is everyone's right. It can cost zero. So it does.</p>
+          </div>
+          <p class="why__col why__foot"><span data-i18n="why.footnote">passGUI is in the public domain: anyone can use, copy, change, share, even sell it. Like Shakespeare's plays.</span> <a href="https://github.com/gustavoilhamorais/passGUI/blob/main/LICENSE" data-href="LICENSE_URL" rel="noopener" data-i18n="why.footnote_link">Read the license</a></p>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <svg class="why__seam" focusable="false"><path class="why__seam-glow" d="M0 0"/><path class="why__seam-line" d="M0 0"/></svg>
+        <div class="why__thread"></div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="how" class="scene" data-mood="ink" data-exit="tiles" data-mood-flip="0.5" data-mood-flip-sm="0.62"
+           style="--hold-svh:330; --hold-svh-sm:0; --exit-svh:80; --exit-svh-sm:60" aria-labelledby="how-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content how__stage">
+          <div class="how__head">
+            <p class="overline reveal reveal--up" data-i18n="how.overline">How it works</p>
+            <h2 id="how-title" class="reveal reveal--mask"><span class="line"><span data-i18n="how.title">Four steps. Zero paperwork.</span></span></h2>
+          </div>
+          <div class="how__view">
+            <ol class="how__track" role="list" aria-label="Steps" data-i18n-attr="aria-label:how.steps_label">
+              <li class="how__panel" data-art="welcome">
+                <div class="how__art" aria-hidden="true"></div>
+                <div class="how__text">
+                  <span class="how__num" aria-hidden="true">1</span>
+                  <h3 class="reveal reveal--up" style="--i:1" data-i18n="how.s1.title">Download and open it.</h3>
+                  <p class="how__body reveal reveal--up" style="--i:2" data-i18n="how.s1.body">No sign-up, no card. It just opens.</p>
+                </div>
+              </li>
+              <li class="how__panel" data-art="install">
+                <div class="how__art" aria-hidden="true"></div>
+                <div class="how__text">
+                  <span class="how__num" aria-hidden="true">2</span>
+                  <h3 class="reveal reveal--up" style="--i:1" data-i18n="how.s2.title">It shows you the way.</h3>
+                  <p class="how__body reveal reveal--up" style="--i:2" data-i18n="how.s2.body">Missing a piece? It shows the exact command for your Linux, ready to copy.</p>
+                </div>
+              </li>
+              <li class="how__panel" data-art="create">
+                <div class="how__art" aria-hidden="true"></div>
+                <div class="how__text">
+                  <span class="how__num" aria-hidden="true">3</span>
+                  <h3 class="reveal reveal--up" style="--i:1" data-i18n="how.s3.title">Make your safe, or bring yours.</h3>
+                  <p class="how__body reveal reveal--up" style="--i:2" data-i18n="how.s3.body">Starting fresh? It makes your key for you. Already use pass? Open your passwords, or copy them from your own server.</p>
+                  <p class="how__aside reveal reveal--up" style="--i:3"><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-shield-check"/></svg><span data-i18n="how.s3.aside">When copying from a server, it checks that the connection is protected against future quantum computers, and shows how to turn that on if it isn't.</span></p>
+                </div>
+              </li>
+              <li class="how__panel" data-art="done">
+                <div class="how__art" aria-hidden="true"></div>
+                <div class="how__text">
+                  <span class="how__num" aria-hidden="true">4</span>
+                  <h3 class="reveal reveal--up" style="--i:1" data-i18n="how.s4.title">That's it.</h3>
+                  <p class="how__body reveal reveal--up" style="--i:2" data-i18n="how.s4.body">Find, copy, lock. Want every change remembered? Turn on history, and keep a copy where you choose.</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+          <div class="how__steps">
+            <button type="button" class="how__step" data-step="0" aria-label="Step 1 of 4" data-i18n-attr="aria-label:how.dot" data-i18n-vars='{"i":1}'><span></span></button>
+            <button type="button" class="how__step" data-step="1" aria-label="Step 2 of 4" data-i18n-attr="aria-label:how.dot" data-i18n-vars='{"i":2}'><span></span></button>
+            <button type="button" class="how__step" data-step="2" aria-label="Step 3 of 4" data-i18n-attr="aria-label:how.dot" data-i18n-vars='{"i":3}'><span></span></button>
+            <button type="button" class="how__step" data-step="3" aria-label="Step 4 of 4" data-i18n-attr="aria-label:how.dot" data-i18n-vars='{"i":4}'><span></span></button>
+          </div>
+          <div class="how__ground" aria-hidden="true">
+            <div class="how__ticks"><span class="how__tick"><b>1</b></span><span class="how__tick"><b>2</b></span><span class="how__tick"><b>3</b></span><span class="how__tick"><b>4</b></span></div>
+            <span class="how__rail"></span>
+            <div class="how__pip"></div>
+          </div>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <div class="how__plate"></div>
+        <div class="how__tiles"></div>
+        <div class="how__confetti"></div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="features" class="scene" data-mood="paper" data-exit="shutter" data-mood-flip="0.45" data-mood-flip-sm="0.38"
+           style="--hold-svh:20; --hold-svh-sm:20; --exit-svh:70; --exit-svh-sm:50" aria-labelledby="features-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content fx">
+          <svg class="sprite" aria-hidden="true" focusable="false">
+            <symbol id="features-file" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="currentColor" fill-opacity=".1"/><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/><rect x="5.5" y="9" width="5" height="3.6" rx=".8" fill="currentColor" stroke="none"/><path d="M6.6 9V7.9a1.4 1.4 0 0 1 2.8 0V9"/></symbol>
+            <symbol id="features-file-open" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z" fill="currentColor" fill-opacity=".22"/><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/><rect x="5.5" y="9" width="5" height="3.6" rx=".8" fill="currentColor" stroke="none"/><path d="M6.6 9V7.6a1.4 1.4 0 0 1 2.7-.5"/></symbol>
+            <symbol id="features-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.4L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.6 4.4L20 16"/><path d="M20 21v-5h-5"/></symbol>
+          </svg>
+          <div class="container">
+            <header class="fx-head">
+              <p class="overline reveal reveal--up" data-i18n="features.overline">Try it here</p>
+              <h2 id="features-title" class="fx-title reveal reveal--mask"><span class="line"><span data-i18n="features.title">Opens in a blink. Forgets on purpose.</span></span></h2>
+              <p class="lead fx-sub reveal reveal--up" data-i18n="features.sub">Go ahead, play. Everything below runs on this page, and nothing you type leaves it.</p>
+            </header>
+
+            <div class="fx-grid">
+              <!-- 1 · login codes (2x2) -->
+              <article class="cell card fx-totp" aria-labelledby="features-totp-title">
+                <h3 id="features-totp-title" data-i18n="features.totp.title">Login codes, built in.</h3>
+                <p class="cell__body" data-i18n="features.totp.body">Those 6-digit codes sites ask for? passGUI shows them, with a live countdown.</p>
+                <div class="fx-toy fx-totp__stage">
+                  <div class="fx-dial" aria-hidden="true">
+                    <svg class="fx-dial__ticks" viewBox="-100 -100 200 200" focusable="false" data-totp-ticks><circle class="fx-dial__track" r="74"/></svg>
+                    <div class="fx-char fx-char--tico" data-char="tico"><span class="fx-say"></span></div>
+                  </div>
+                  <p class="fx-totp__code">
+                    <span class="sr-only" data-totp-sr data-i18n="features.totp.code_label" data-i18n-vars='{"code":"312 091"}'>Demo code 312 091, changes every 30 seconds</span>
+                    <span class="fx-digits secret" aria-hidden="true" data-totp-digits>312 091</span>
+                  </p>
+                  <p class="fx-totp__meta">
+                    <span class="demo-tag" data-i18n="features.demo">demo</span>
+                    <span data-i18n="features.totp.demo">Demo code · changes every 30&nbsp;s</span>
+                    <span class="fx-totp__left tnum fx-js" aria-hidden="true" data-totp-left></span>
+                  </p>
+                  <button type="button" class="btn fx-js fx-totp__copy" data-totp-copy>
+                    <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg>
+                    <span data-copy-label data-i18n="features.totp.copy">Copy</span>
+                  </button>
+                </div>
+              </article>
+
+              <!-- 2 · generator (2x1) -->
+              <article class="cell card fx-gen" aria-labelledby="features-gen-title">
+                <h3 id="features-gen-title" data-i18n="features.gen.title">Strong passwords, no effort.</h3>
+                <p class="cell__body" data-i18n="features.gen.body">Roll a password or an easy-to-remember phrase. The bar shows how strong it is.</p>
+                <div class="fx-toy fx-gen__toy">
+                  <div class="fx-gen__controls fx-js">
+                    <fieldset class="fx-seg">
+                      <legend class="sr-only" data-i18n="features.gen.mode_label">Kind</legend>
+                      <label class="fx-seg__opt"><input type="radio" name="features-gen-mode" value="pw" checked><span data-i18n="features.gen.mode_pw">Password</span></label>
+                      <label class="fx-seg__opt"><input type="radio" name="features-gen-mode" value="phrase"><span data-i18n="features.gen.mode_phrase">Phrase</span></label>
+                    </fieldset>
+                    <div class="fx-range">
+                      <label class="fx-range__label" for="features-gen-len" data-gen-len-label data-i18n="features.gen.len_label">Length</label>
+                      <input id="features-gen-len" class="fx-range__input" type="range" min="8" max="64" step="1" value="20" aria-valuetext="20 characters">
+                      <span class="fx-range__value tnum" aria-hidden="true" data-gen-len-value>20 characters</span>
+                    </div>
+                  </div>
+                  <div class="fx-gen__main">
+                    <div class="fx-gen__panel">
+                      <p class="fx-gen__outwrap"><span class="sr-only" data-gen-out-label data-i18n="features.gen.output_pw">Your demo password</span> <span class="fx-gen__out secret" data-gen-out>••••••••••••••••••••</span></p>
+                      <div class="fx-meter" data-level="4">
+                        <span class="fx-meter__bar" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                        <span class="fx-meter__text tnum" aria-hidden="true" data-gen-meter>Excellent · 131 bits</span>
+                        <span class="sr-only" data-gen-meter-sr>Strength: Excellent, 131 bits</span>
+                      </div>
+                    </div>
+                    <div class="fx-gen__roll">
+                      <div class="fx-char fx-char--dado" data-char="dado" aria-hidden="true"><span class="fx-say"></span></div>
+                      <button type="button" class="btn fx-js" data-gen-roll aria-label="Roll a new one" data-i18n-attr="aria-label:features.gen.roll_label">
+                        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dice-5"/></svg>
+                        <span data-i18n="features.gen.roll">Roll</span>
+                      </button>
+                    </div>
+                  </div>
+                  <p class="fx-note"><span class="demo-tag" data-i18n="features.demo">demo</span> <span data-i18n="features.gen.note">Made in your browser. Nothing is sent or saved.</span></p>
+                </div>
+              </article>
+
+              <!-- 3 · the clipboard that forgets (1x1) -->
+              <article class="cell card fx-clip" aria-labelledby="features-clip-title">
+                <h3 id="features-clip-title" data-i18n="features.clip.title">Copy. Paste. Gone.</h3>
+                <p class="cell__body" data-i18n="features.clip.body">Copied passwords stay out of your clipboard history and vanish after 45 seconds (you can change that).</p>
+                <div class="fx-toy fx-clip__toy">
+                  <figure class="fx-clip__bowl">
+                    <div class="fx-char fx-char--bubbles" data-char="bubbles" aria-hidden="true"><span class="fx-say"></span></div>
+                    <figcaption class="fx-clip__caption" data-i18n="features.clip.caption">Bubbles: goldfish memory, on purpose.</figcaption>
+                  </figure>
+                  <button type="button" class="btn btn--block fx-js" data-clip-copy>
+                    <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg>
+                    <span data-i18n="features.clip.btn">Copy a demo password</span>
+                  </button>
+                  <p class="fx-clip__counter tnum fx-js" aria-hidden="true" data-clip-counter></p>
+                  <p class="fx-note" data-i18n="features.clip.note">This demo doesn't touch what you copy for real.</p>
+                </div>
+              </article>
+
+              <!-- 4 · search as you type (1x1) -->
+              <article class="cell card fx-search" aria-labelledby="features-search-title">
+                <h3 id="features-search-title" data-i18n="features.search.title">Type, found.</h3>
+                <p class="cell__body" data-i18n="features.search.body">Search finds it as you type, even with thousands of passwords.</p>
+                <div class="fx-toy fx-search__toy">
+                  <span class="kbd fx-search__kbd fx-js" aria-hidden="true" data-search-kbd data-i18n="features.search.kbd">Ctrl K</span>
+                  <div class="fx-search__field fx-js">
+                    <svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-search"/></svg>
+                    <label class="sr-only" for="features-search-q" data-i18n="features.search.label">Search the demo passwords</label>
+                    <input id="features-search-q" class="fx-search__input" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search"
+                           placeholder='Try "bank" or "wifi"' data-i18n-attr="placeholder:features.search.ph" aria-describedby="features-search-meta" aria-controls="features-search-results">
+                  </div>
+                  <ul class="fx-search__results fx-js" id="features-search-results" data-search-results></ul>
+                  <p class="fx-search__meta tnum fx-js" id="features-search-meta" data-search-meta><span class="demo-tag" data-i18n="features.demo">demo</span></p>
+                </div>
+              </article>
+
+              <!-- 5 · lock (1x1) -->
+              <article class="cell card fx-lock" aria-labelledby="features-lock-title">
+                <h3 id="features-lock-title" data-i18n="features.lock.title">Stepping away? Lock&nbsp;it.</h3>
+                <p class="cell__body" data-i18n="features.lock.body">One shortcut locks it and wipes what was open from memory. Forgot? It locks itself after a few idle minutes.</p>
+                <div class="fx-toy fx-lock__toy">
+                  <div class="fx-mock" aria-hidden="true">
+                    <div class="fx-char fx-char--pip" data-char="pip"></div>
+                    <div class="fx-mock__win">
+                    <div class="fx-mock__bar"><i></i><i></i><i></i></div>
+                    <dl class="fx-mock__rows">
+                      <div><dt data-i18n="features.lock.field_user">Username</dt><dd class="secret">demo@example.org</dd></div>
+                      <div><dt data-i18n="features.lock.field_pw">Password</dt><dd class="secret">••••••••••</dd></div>
+                      <div><dt data-i18n="features.lock.field_code">Login code</dt><dd class="secret tnum" data-lock-code>312 091</dd></div>
+                    </dl>
+                    <div class="fx-mock__shutter"><i></i><i></i><i></i><i></i><i></i><i></i><svg class="ico" focusable="false"><use href="#i-lock"/></svg></div>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn--block fx-js" data-lock-btn>
+                    <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-lock" data-lock-ico/></svg>
+                    <span data-lock-label data-i18n="features.lock.btn_lock">Lock this page</span>
+                  </button>
+                  <p class="fx-note fx-lock__hint" data-lock-hint data-i18n-html="features.lock.hint_html"><kbd>Ctrl</kbd> <kbd>L</kbd> in the app</p>
+                </div>
+              </article>
+
+              <!-- 6 · instant start (1x1) -->
+              <article class="cell card fx-speed" aria-labelledby="features-speed-title">
+                <h3 id="features-speed-title" data-i18n="features.speed.title">Starts instantly.</h3>
+                <p class="cell__body" data-i18n="features.speed.body">Thousands of passwords load in milliseconds, and nothing is unlocked until you open it.</p>
+                <div class="fx-toy fx-speed__toy">
+                  <div class="fx-files" role="group" aria-label="Demo passwords, all locked" data-i18n-attr="aria-label:features.speed.group_label" aria-describedby="features-speed-keys" data-speed-grid></div>
+                  <span class="sr-only" id="features-speed-keys" data-i18n="features.speed.keys_hint">Use the arrow keys to move between them.</span>
+                  <p class="fx-speed__status" data-speed-status data-i18n="features.speed.hint">Pick one to open it.</p>
+                  <button type="button" class="btn btn--sm btn--ghost fx-js" data-speed-one>
+                    <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-lock-open"/></svg>
+                    <span data-i18n="features.speed.open_one">Open one</span>
+                  </button>
+                </div>
+              </article>
+
+              <!-- 7 · tray (2x1) -->
+              <article class="cell card fx-tray" aria-labelledby="features-tray-title">
+                <div class="fx-tray__text">
+                  <h3 id="features-tray-title" data-i18n="features.tray.title">Tucked away by the clock.</h3>
+                  <p class="cell__body" data-tray-body data-i18n="features.tray.body">Close the window and it stays in your top bar, using almost nothing. Quick search, a new password, recent logins: one click away.</p>
+                  <button type="button" class="btn btn--sm btn--ghost fx-js fx-tray__peek" aria-expanded="false" aria-controls="features-tray-menu" aria-describedby="features-tray-desc" data-tray-peek>
+                    <span data-i18n="features.tray.peek">Peek at the menu</span>
+                    <svg class="ico ico--sm fx-tray__chev" aria-hidden="true" focusable="false"><use href="#i-arrow-down"/></svg>
+                  </button>
+                  <p class="fx-note" id="features-tray-desc" data-i18n="features.tray.desc">In the menu: quick search, generate and copy a password, recent logins, clear what you copied, lock, sync.</p>
+                </div>
+                <div class="fx-desk" aria-hidden="true">
+                  <div class="fx-topbar">
+                    <span class="fx-topbar__left"><i></i><i></i><i></i></span>
+                    <span class="fx-topbar__right">
+                      <span class="fx-char fx-char--pidge" data-char="pidge"><span class="fx-say"></span></span>
+                      <i class="fx-topbar__dot"></i><i class="fx-topbar__dot"></i>
+                      <span class="fx-topbar__app"><svg viewBox="96 96 320 320" focusable="false"><use href="#pkey"/></svg></span>
+                      <span class="fx-topbar__clock tnum" data-i18n="features.tray.clock">9:41</span>
+                    </span>
+                  </div>
+                  <span class="fx-desk__ghost"><i></i><i></i><i></i></span>
+                  <div class="fx-tray__menu" id="features-tray-menu" data-tray-menu>
+                    <ul>
+                      <li><svg class="ico ico--sm" focusable="false"><use href="#i-search"/></svg><span data-i18n="features.tray.m_search">Quick search…</span></li>
+                      <li><svg class="ico ico--sm" focusable="false"><use href="#i-dice-5"/></svg><span data-i18n="features.tray.m_gen">Generate &amp; copy password</span></li>
+                      <li><svg class="ico ico--sm" focusable="false"><use href="#i-clock"/></svg><span data-i18n="features.tray.m_recent">Recent</span></li>
+                      <li><svg class="ico ico--sm" focusable="false"><use href="#i-clipboard"/></svg><span data-i18n="features.tray.m_clear">Clear clipboard</span></li>
+                      <li class="sep"><svg class="ico ico--sm" focusable="false"><use href="#i-lock"/></svg><span data-i18n="features.tray.m_lock">Lock</span></li>
+                      <li><svg class="ico ico--sm" focusable="false"><use href="#features-sync"/></svg><span data-i18n="features.tray.m_sync">Sync</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </article>
+
+              <!-- 8 · types (2x1) -->
+              <article class="cell card fx-types" aria-labelledby="features-types-title">
+                <h3 id="features-types-title" data-i18n="features.types.title">Not just passwords.</h3>
+                <p class="cell__body" data-i18n="features.types.body">Cards, keys, IDs and notes each get a tidy view. Or see the plain text.</p>
+                <div class="fx-toy fx-types__toy">
+                  <div class="fx-chips fx-js" role="group" aria-label="Kinds of entry" data-i18n-attr="aria-label:features.types.group" data-types-chips>
+                    <button type="button" class="chip" aria-pressed="true" data-type="login" data-i18n="features.types.c_login">Logins</button>
+                    <button type="button" class="chip" aria-pressed="false" data-type="card" data-i18n="features.types.c_card">Payment cards</button>
+                    <button type="button" class="chip" aria-pressed="false" data-type="ssh" data-i18n="features.types.c_ssh">SSH keys</button>
+                    <button type="button" class="chip" aria-pressed="false" data-type="identity" data-i18n="features.types.c_identity">Identities</button>
+                    <button type="button" class="chip" aria-pressed="false" data-type="custom" data-i18n="features.types.c_custom">Custom fields</button>
+                    <button type="button" class="chip" aria-pressed="false" data-type="note" data-i18n="features.types.c_note">Secure notes</button>
+                    <button type="button" class="chip" aria-pressed="false" data-type="raw" data-i18n="features.types.c_raw">Raw view</button>
+                  </div>
+                  <div class="fx-entry" data-types-card>
+                    <p class="fx-entry__head"><span class="fx-entry__kind" data-types-kind>Logins</span><span class="demo-tag" data-i18n="features.types.ex_caption">Demo data</span></p>
+                    <dl class="fx-entry__rows" data-types-rows>
+                      <div><dt>Website</dt><dd class="secret">example.org</dd></div>
+                      <div><dt>Username</dt><dd class="secret">demo@example.org</dd></div>
+                      <div><dt>Password</dt><dd class="secret">••••••••</dd></div>
+                      <div><dt>Login code</dt><dd class="secret">312 091</dd></div>
+                    </dl>
+                  </div>
+                </div>
+              </article>
+
+              <!-- 9 · theme (1x1) -->
+              <article class="cell card fx-theme" aria-labelledby="features-theme-title">
+                <h3 id="features-theme-title" data-i18n="features.theme.title">Light or dark.</h3>
+                <p class="cell__body" data-i18n="features.theme.body">Follows your desktop, or you pick.</p>
+                <div class="fx-toy fx-theme__toy">
+                  <div class="fx-shot" data-theme-frame>
+                    <img class="fx-shot__img fx-shot__img--light" src="assets/shots/vault-light-800.webp" width="2400" height="1520" loading="lazy" decoding="async"
+                         alt="passGUI in the light theme, with demo passwords" data-i18n-attr="alt:features.theme.alt_light">
+                    <img class="fx-shot__img fx-shot__img--dark" src="assets/shots/vault-dark-800.webp" width="2400" height="1520" loading="lazy" decoding="async"
+                         alt="passGUI in the dark theme, with demo passwords" data-i18n-attr="alt:features.theme.alt_dark" aria-hidden="true">
+                  </div>
+                  <button type="button" class="fx-switch fx-js" role="switch" aria-checked="false" data-theme-switch>
+                    <span class="fx-switch__track" aria-hidden="true"><span class="fx-switch__knob" data-theme-knob><svg class="ico fx-switch__sun" focusable="false"><use href="#i-sun"/></svg><svg class="ico fx-switch__moon" focusable="false"><use href="#i-moon"/></svg></span></span>
+                    <span class="fx-switch__label" data-i18n="features.theme.switch">Dark mode</span>
+                  </button>
+                </div>
+              </article>
+
+              <!-- 10 · the page proves it (1x1) -->
+              <article class="cell card fx-zero" aria-labelledby="features-zero-title">
+                <p class="fx-zero__live fx-js" aria-hidden="true"><i class="fx-zero__dot ambient"></i><span data-i18n="features.zero.live">Live</span></p>
+                <h3 id="features-zero-title" class="fx-zero__title"><span class="fx-zero__num tnum" data-zero-num>0</span> <span class="fx-zero__unit" data-zero-unit data-i18n="features.zero.unit_other">requests to other sites</span></h3>
+                <p class="cell__body" data-zero-body data-i18n="features.zero.body">Counted live, right now, on this page. No cookies either.</p>
+                <p class="fx-note fx-zero__oops" data-zero-oops data-i18n-html="features.zero.oops_html" hidden>More than 0? That's likely a browser extension. If not, please <a data-href="ISSUES_URL" href="https://github.com/gustavoilhamorais/passGUI/issues/new">tell us</a>.</p>
+              </article>
+            </div>
+            <p class="sr-only" aria-live="polite" data-fx-live></p>
+          </div>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <div class="fx-louver" data-louver><i class="fx-cord"></i><i class="fx-cord"></i></div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="look" class="scene" data-mood="gallery" data-exit="flood" data-shader-shape="flood" data-shader-origin="0.3,0.7"
+           style="--hold-svh:30; --hold-svh-sm:20; --exit-svh:80; --exit-svh-sm:60" aria-labelledby="look-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="look__lights" aria-hidden="true">
+          <div class="look__lamp look__lamp--l"><div class="look__beam"></div></div>
+          <div class="look__lamp look__lamp--r"><div class="look__beam"></div></div>
+        </div>
+        <div class="scene__content">
+          <div class="look__carousel" role="group" aria-roledescription="carousel" aria-labelledby="look-title" data-i18n-attr="aria-roledescription:look.roledesc">
+            <div class="look__head">
+              <div class="look__intro">
+                <p class="overline reveal reveal--up" data-i18n="look.overline">The real thing</p>
+                <h2 id="look-title" class="reveal reveal--mask"><span class="line"><span data-i18n="look.title">Have a look around.</span></span></h2>
+                <p class="look__sub reveal reveal--up" style="--i:2" data-i18n="look.sub">Real screenshots, with demo passwords. No mock-ups.</p>
+              </div>
+              <div class="look__controls">
+                <button type="button" class="look__btn" data-step="-1" aria-controls="look-track" aria-label="Previous screenshot" data-i18n-attr="aria-label:look.prev_label"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg></button>
+                <p class="look__count"><span class="look__now" aria-hidden="true">1</span><span class="look__of" aria-hidden="true">/ 8</span><span class="look__sr sr-only">1 of 8</span></p>
+                <button type="button" class="look__btn" data-step="1" aria-controls="look-track" aria-label="Next screenshot" data-i18n-attr="aria-label:look.next_label"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></button>
+              </div>
+            </div>
+            <div class="look__stage">
+              <div class="look__track" id="look-track" role="group" tabindex="0" aria-label="Screenshots. Use the arrow keys to move." data-i18n-attr="aria-label:look.track_label">
+                <div class="look__slide is-active" role="group" aria-roledescription="slide" aria-label="1 of 8: Your password safe, in dark mode." data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/vault-dark-800.webp" srcset="assets/shots/vault-dark-800.webp 800w, assets/shots/vault-dark-1600.webp 1600w" sizes="(min-width: 1024px) min(72vw, 1018px, calc((100vh - 400px) * 1.58)), (min-width: 1024px) 72vw, 88vw" width="2400" height="1520" loading="lazy" decoding="async" draggable="false" alt="Your password safe, in dark mode. Folders, list and details side by side."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s1.title">Your password safe, in dark mode.</span> <span class="look__pline" data-i18n="look.s1.line">Folders, list and details side by side.</span></figcaption>
+                  </figure>
+                </div>
+                <div class="look__slide" role="group" aria-roledescription="slide" aria-label="2 of 8: The same safe, in light mode." data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/vault-light-800.webp" srcset="assets/shots/vault-light-800.webp 800w, assets/shots/vault-light-1600.webp 1600w" sizes="(min-width: 1024px) min(72vw, 1018px, calc((100vh - 400px) * 1.58)), (min-width: 1024px) 72vw, 88vw" width="2400" height="1520" loading="lazy" decoding="async" draggable="false" alt="The same safe, in light mode. Follows your desktop, or you pick."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s2.title">The same safe, in light mode.</span> <span class="look__pline" data-i18n="look.s2.line">Follows your desktop, or you pick.</span></figcaption>
+                  </figure>
+                </div>
+                <div class="look__slide" role="group" aria-roledescription="slide" aria-label="3 of 8: The generator." data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/generator-800.webp" srcset="assets/shots/generator-800.webp 800w, assets/shots/generator-1600.webp 1600w" sizes="(min-width: 1024px) min(72vw, 1018px, calc((100vh - 400px) * 1.58)), (min-width: 1024px) 72vw, 88vw" width="2400" height="1520" loading="lazy" decoding="async" draggable="false" alt="The generator. Passwords or phrases, with a strength meter."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s3.title">The generator.</span> <span class="look__pline" data-i18n="look.s3.line">Passwords or phrases, with a strength meter.</span></figcaption>
+                  </figure>
+                </div>
+                <div class="look__slide" role="group" aria-roledescription="slide" aria-label="4 of 8: The lock screen." data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/lock-800.webp" srcset="assets/shots/lock-800.webp 800w, assets/shots/lock-1600.webp 1600w" sizes="(min-width: 1024px) min(72vw, 1018px, calc((100vh - 400px) * 1.58)), (min-width: 1024px) 72vw, 88vw" width="2400" height="1520" loading="lazy" decoding="async" draggable="false" alt="The lock screen. If your key has a password, it asks for it here."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s4.title">The lock screen.</span> <span class="look__pline" data-i18n="look.s4.line">If your key has a password, it asks for it here.</span></figcaption>
+                  </figure>
+                </div>
+                <div class="look__slide" role="group" aria-roledescription="slide" aria-label="5 of 8: Settings." data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/settings-800.webp" srcset="assets/shots/settings-800.webp 800w, assets/shots/settings-1600.webp 1600w" sizes="(min-width: 1024px) min(72vw, 1018px, calc((100vh - 400px) * 1.58)), (min-width: 1024px) 72vw, 88vw" width="2400" height="1520" loading="lazy" decoding="async" draggable="false" alt="Settings. Clear what you copy after 45 s, lock when idle, stay in the top bar."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s5.title">Settings.</span> <span class="look__pline" data-i18n="look.s5.line">Clear what you copy after 45 s, lock when idle, stay in the top bar.</span></figcaption>
+                  </figure>
+                </div>
+                <div class="look__slide" role="group" aria-roledescription="slide" aria-label="6 of 8: The first run." data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/onboarding-800.webp" srcset="assets/shots/onboarding-800.webp 800w, assets/shots/onboarding-1600.webp 1600w" sizes="(min-width: 1024px) min(72vw, 1018px, calc((100vh - 400px) * 1.58)), (min-width: 1024px) 72vw, 88vw" width="2400" height="1520" loading="lazy" decoding="async" draggable="false" alt="The first run. It asks where your passwords are and helps from there."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s6.title">The first run.</span> <span class="look__pline" data-i18n="look.s6.line">It asks where your passwords are and helps from there.</span></figcaption>
+                  </figure>
+                </div>
+                <div class="look__slide" role="group" aria-roledescription="slide" aria-label="7 of 8: Bringing your safe from a server." data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/onboarding-remote-mlkem-800.webp" srcset="assets/shots/onboarding-remote-mlkem-800.webp 800w, assets/shots/onboarding-remote-mlkem-1600.webp 1600w" sizes="(min-width: 1024px) min(72vw, 1018px, calc((100vh - 400px) * 1.58)), (min-width: 1024px) 72vw, 88vw" width="2400" height="1520" loading="lazy" decoding="async" draggable="false" alt="Bringing your safe from a server. It checks the connection is protected against future quantum computers."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s7.title">Bringing your safe from a server.</span> <span class="look__pline" data-i18n="look.s7.line">It checks the connection is protected against future quantum computers.</span></figcaption>
+                  </figure>
+                </div>
+                <div class="look__slide look__slide--tall" role="group" aria-roledescription="slide" aria-label="8 of 8: Small window?" data-i18n-attr="aria-roledescription:look.slide_roledesc">
+                  <figure class="look__fig">
+                    <div class="look__frame"><img src="assets/shots/narrow-dark-520.webp" srcset="assets/shots/narrow-dark-520.webp 520w, assets/shots/narrow-dark-800.webp 800w" sizes="(min-width: 1024px) min(31vw, 430px, calc((100vh - 400px) * .667)), (min-width: 1024px) 26vw, 50vw" width="1040" height="1560" loading="lazy" decoding="async" draggable="false" alt="Small window? One panel at a time."></div>
+                    <figcaption class="look__plaque"><span class="look__ptitle" data-i18n="look.s8.title">Small window?</span> <span class="look__pline" data-i18n="look.s8.line">One panel at a time.</span></figcaption>
+                  </figure>
+                </div>
+              </div>
+            </div>
+            <p class="look__status sr-only" aria-live="polite" aria-atomic="true"></p>
+          </div>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <div class="look__flood"></div>
+        <div class="look__glare look__glare--l"></div>
+        <div class="look__glare look__glare--r"></div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="catch" class="scene" data-mood="brass" data-exit="flip-page" data-exit-tail="0.2" data-mood-flip="0.58" data-mood-flip-sm="0.2"
+           style="--hold-svh:15; --hold-svh-sm:30; --exit-svh:80; --exit-svh-sm:60" aria-labelledby="catch-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content">
+          <svg class="catch__defs" aria-hidden="true" focusable="false">
+            <!-- the engraved brass seal behind every card's glyph (240-unit grid, 3-unit strokes) -->
+            <symbol id="catch-seal" viewBox="0 0 240 240">
+              <circle cx="120" cy="120" r="111" fill="none" stroke="#F0BC58" stroke-opacity=".5" stroke-width="3" stroke-linecap="round" stroke-dasharray="0 10"/>
+              <circle cx="120" cy="120" r="99" fill="none" stroke="#F0BC58" stroke-opacity=".28" stroke-width="1.5"/>
+              <circle cx="120" cy="127" r="84" fill="#05070C" fill-opacity=".38"/>
+              <circle cx="120" cy="120" r="84" fill="url(#bm-brass)" stroke="#11141C" stroke-width="3"/>
+              <circle cx="120" cy="120" r="70" fill="none" stroke="#C98A2B" stroke-width="3"/>
+              <path d="M62 96A62 62 0 0 1 94 62" fill="none" stroke="#FFF" stroke-opacity=".62" stroke-width="5" stroke-linecap="round"/>
+              <path fill="#F0BC58" stroke="#11141C" stroke-width="2.5" stroke-linejoin="round" d="M214 26Q214 40 228 40Q214 40 214 54Q214 40 200 40Q214 40 214 26Z"/>
+              <path fill="#F0BC58" stroke="#11141C" stroke-width="2.5" stroke-linejoin="round" d="M30 186Q30 196 40 196Q30 196 30 206Q30 196 20 196Q30 196 30 186Z"/>
+            </symbol>
+          </svg>
+
+          <div class="catch__wrap">
+            <div class="catch__grid">
+              <div class="catch__intro">
+                <p class="catch__overline reveal reveal--up" data-i18n="catch.overline">No fine print</p>
+                <h2 id="catch-title" class="catch__title engraved reveal reveal--up" data-i18n="catch.title">Free, really. So what's the catch?</h2>
+                <p class="catch__sub reveal reveal--up" data-i18n="catch.sub">Fair question. Here's everything that isn't there, and the one real trade-off.</p>
+                <ul class="catch__sum reveal reveal--up">
+                  <li><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="catch.sum1">No account</span></li>
+                  <li><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="catch.sum2">No monthly fee</span></li>
+                  <li><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="catch.sum3">Nothing phones home</span></li>
+                  <li><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="catch.sum4">No servers of ours</span></li>
+                  <li><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="catch.sum5">Leave any time, with everything</span></li>
+                </ul>
+                <p class="catch__sum-line reveal reveal--up" aria-hidden="true" data-i18n="catch.sum_mobile"><span>No account ·</span> <span>No fee ·</span> <span>Nothing phones home ·</span> <span>No servers ·</span> <span>Leave any time</span></p>
+                <p class="catch__tradeoff reveal reveal--up"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-key-round"/></svg><span data-i18n="catch.sum_tradeoff">One honest trade-off: nobody can recover a lost key. Keep a backup.</span></p>
+              </div>
+
+              <div class="catch__stage">
+                <!-- role, tabindex and the label are set by catch.js: without JS the cards are a plain list -->
+                <div class="catch__deck" data-i18n-attr="aria-roledescription:catch.deck_roledesc;aria-label:catch.deck_label">
+                  <ol class="deck">
+                    <li class="card-placard" data-card="1">
+                      <div class="card-placard__face">
+                        <div class="card-placard__art" aria-hidden="true">
+                          <svg class="seal" viewBox="0 0 240 240" focusable="false"><use href="#catch-seal"/><g class="seal__g" transform="translate(120 120) scale(4) translate(-12 -12)"><path d="M2 21a8 8 0 0 1 11.873-7"/><circle cx="10" cy="8" r="5"/><path d="m17 17 5 5"/><path d="m22 17-5 5"/></g></svg>
+                        </div>
+                        <h3 class="card-placard__title" data-i18n="catch.c1.title">No account.</h3>
+                        <p class="card-placard__body" data-i18n="catch.c1.body">Nothing to sign up for, no one to log in to. Your details stay on your computer.</p>
+                        <p class="card-placard__index" aria-hidden="true" data-i18n="catch.index" data-i18n-vars='{"i":"01","n":"07"}'>01 / 07</p>
+                      </div>
+                    </li>
+                    <li class="card-placard" data-card="2">
+                      <div class="card-placard__face">
+                        <div class="card-placard__art" aria-hidden="true">
+                          <svg class="seal" viewBox="0 0 240 240" focusable="false"><use href="#catch-seal"/><g class="seal__g" transform="translate(120 121) scale(4) translate(-12 -12)"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m14 14-4 4"/><path d="m10 14 4 4"/></g></svg>
+                        </div>
+                        <h3 class="card-placard__title" data-i18n="catch.c2.title">No monthly fee.</h3>
+                        <p class="card-placard__body" data-i18n="catch.c2.body">Nothing to subscribe to, so nothing to cancel. No ads, either.</p>
+                        <p class="card-placard__index" aria-hidden="true" data-i18n="catch.index" data-i18n-vars='{"i":"02","n":"07"}'>02 / 07</p>
+                      </div>
+                    </li>
+                    <li class="card-placard card-placard--pidge" data-card="3">
+                      <div class="card-placard__face">
+                        <div class="card-placard__art" aria-hidden="true">
+                          <span class="catch__char" data-char="pidge"></span>
+                          <span class="catch__bubble" data-i18n="bubble.catch.pidge">I stay home.</span>
+                        </div>
+                        <h3 class="card-placard__title" data-i18n="catch.c3.title">Nothing phones home.</h3>
+                        <p class="card-placard__body" data-i18n="catch.c3.body">No tracking. It only goes online when you ask it to, like to sync. Our pigeon stays home.</p>
+                        <p class="card-placard__index" aria-hidden="true" data-i18n="catch.index" data-i18n-vars='{"i":"03","n":"07"}'>03 / 07</p>
+                      </div>
+                    </li>
+                    <li class="card-placard" data-card="4">
+                      <div class="card-placard__face">
+                        <div class="card-placard__art" aria-hidden="true">
+                          <svg class="seal" viewBox="0 0 240 240" focusable="false"><use href="#catch-seal"/><g class="seal__g" transform="translate(120 120) scale(4) translate(-12 -12)"><rect x="3" y="3" width="18" height="7.5" rx="2"/><rect x="3" y="13.5" width="18" height="7.5" rx="2"/><path d="M7 6.75h.01"/><path d="M7 17.25h.01"/><path class="seal__knock" d="M2.5 2.5 21.5 21.5"/><path d="M2.5 2.5 21.5 21.5"/></g></svg>
+                        </div>
+                        <h3 class="card-placard__title" data-i18n="catch.c4.title">No servers of ours.</h3>
+                        <p class="card-placard__body" data-i18n="catch.c4.body">Your passwords never pass through us. Copies go only where you choose.</p>
+                        <p class="card-placard__index" aria-hidden="true" data-i18n="catch.index" data-i18n-vars='{"i":"04","n":"07"}'>04 / 07</p>
+                      </div>
+                    </li>
+                    <li class="card-placard" data-card="5">
+                      <div class="card-placard__face">
+                        <div class="card-placard__art" aria-hidden="true">
+                          <svg class="seal" viewBox="0 0 240 240" focusable="false"><use href="#catch-seal"/><g class="seal__g" transform="translate(122 120) scale(4) translate(-12 -12)"><path d="M11 20H2"/><path d="M11 4.562v16.157a1 1 0 0 0 1.242.97L19 20V5.562a2 2 0 0 0-1.515-1.94l-4-1A2 2 0 0 0 11 4.561z"/><path d="M11 4H8a2 2 0 0 0-2 2v14"/><path d="M14 12h.01"/><path d="M22 20h-3"/></g></svg>
+                        </div>
+                        <h3 class="card-placard__title" data-i18n="catch.c5.title">Leave any time. Take everything.</h3>
+                        <p class="card-placard__body" data-i18n="catch.c5.body">Your passwords are kept in an open format other apps can read. No exit fee, no forms.</p>
+                        <p class="card-placard__index" aria-hidden="true" data-i18n="catch.index" data-i18n-vars='{"i":"05","n":"07"}'>05 / 07</p>
+                      </div>
+                    </li>
+                    <li class="card-placard" data-card="6">
+                      <div class="card-placard__face">
+                        <div class="card-placard__art" aria-hidden="true">
+                          <svg class="seal" viewBox="0 0 240 240" focusable="false"><use href="#catch-seal"/><g class="seal__g" transform="translate(120 118) scale(4) translate(-12 -12)"><path d="M3.5 15.5h17"/><path d="M5 15.5c.7 3.2 3.2 5 7 5s6.3-1.8 7-5"/><path d="M12 15.5V8.5"/><path d="M12 8.5c-2.6 0-4.6 2-5.2 5"/><path d="M12 8.5c2.6 0 4.6 2 5.2 5"/><path d="M12 8.5V5.5"/><path d="M12 2.6v.01"/></g></svg>
+                        </div>
+                        <h3 class="card-placard__title" data-i18n="catch.c6.title">Why free? Because it can cost zero.</h3>
+                        <p class="card-placard__body" data-i18n="catch.c6.body">No servers to pay for, no data to sell. And it belongs to everyone: it's in the public domain.</p>
+                        <p class="card-placard__index" aria-hidden="true" data-i18n="catch.index" data-i18n-vars='{"i":"06","n":"07"}'>06 / 07</p>
+                      </div>
+                    </li>
+                    <li class="card-placard card-placard--real" data-card="7">
+                      <div class="card-placard__face">
+                        <span class="card-placard__ribbon" data-i18n="catch.ribbon">Read this one</span>
+                        <div class="card-placard__art" aria-hidden="true"><span class="catch__char" data-char="pip"></span></div>
+                        <h3 class="card-placard__title" data-i18n="catch.c7.title">The real catch.</h3>
+                        <p class="card-placard__body" data-i18n="catch.c7.body">If you lose your key or forget its password, nobody can get your passwords back. No company holds a spare key, so there's no back door for anyone else either. Keep a backup of your key somewhere safe.</p>
+                        <p class="card-placard__index" aria-hidden="true" data-i18n="catch.index" data-i18n-vars='{"i":"07","n":"07"}'>07 / 07</p>
+                      </div>
+                    </li>
+                  </ol>
+                  <div class="card-placard card-placard--done" data-card="done">
+                    <div class="card-placard__face">
+                      <div class="card-placard__art" aria-hidden="true">
+                        <svg class="seal" viewBox="0 0 240 240" focusable="false"><use href="#catch-seal"/><g class="seal__g seal__g--bold" transform="translate(120 122) scale(4) translate(-12 -12)"><path d="M20 6 9 17l-5-5"/></g></svg>
+                      </div>
+                      <p class="card-placard__title card-placard__done" data-i18n="catch.done">All checked. No catch, just one honest trade-off.</p>
+                      <button type="button" class="btn catch__restart" data-catch="restart" data-i18n="catch.restart">Start over</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="catch__pile" aria-hidden="true">
+                  <span class="catch__pile-slot"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-check"/></svg></span>
+                  <span class="catch__mini"></span><span class="catch__mini"></span><span class="catch__mini"></span><span class="catch__mini"></span><span class="catch__mini"></span><span class="catch__mini"></span><span class="catch__mini"></span>
+                  <span class="catch__stamp"><svg class="ico" focusable="false"><use href="#i-check"/></svg><span data-i18n="catch.stamp">Checked</span></span>
+                </div>
+                <p class="catch__hint" aria-hidden="true"><svg class="ico ico--sm ambient" focusable="false"><use href="#i-chevron-left"/></svg><span data-i18n="catch.hint">Toss a card aside to check it.</span><svg class="ico ico--sm ambient" focusable="false"><use href="#i-chevron-right"/></svg></p>
+              </div>
+
+              <div class="catch__ctrl">
+                <div class="catch__count">
+                  <p class="catch__counter" data-i18n="catch.counter" data-i18n-vars='{"n":0,"total":7}'>0 of 7 checked</p>
+                  <span class="catch__ticks" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span class="is-real"></span></span>
+                </div>
+                <div class="catch__btns">
+                  <button type="button" class="btn btn--ghost catch__back" data-catch="back" aria-disabled="true" title="Bring back the last card" data-i18n-attr="title:catch.back_label"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chevron-left"/></svg><span data-i18n="catch.back">Back</span></button>
+                  <button type="button" class="btn catch__next" data-catch="next"><span data-i18n="catch.next">Next card</span><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg></button>
+                </div>
+                <p class="catch__live sr-only" aria-live="polite"></p>
+              </div>
+            </div>
+
+            <div class="catch__notyet reveal reveal--up">
+              <span class="catch__notyet-ico" aria-hidden="true"><svg class="ico" focusable="false"><use href="#i-monitor"/></svg><svg class="ico" focusable="false"><use href="#i-smartphone"/></svg><svg class="ico" focusable="false"><use href="#i-apple"/></svg></span>
+              <p data-i18n="catch.notyet">Not yet: Windows, phones, a ready-made Mac installer, or the app in other languages. Today: Linux, and Mac with a few Terminal commands.</p>
+            </div>
+            <p class="catch__footnote"><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-search"/></svg><span data-i18n="catch.footnote">We looked for fine print. There isn't any.</span></p>
+          </div>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <div class="catch__flipwrap"><div class="catch__flip"><div class="catch__flip-front"></div><div class="catch__flip-back paper-surface"></div></div></div>
+        <div class="catch__page paper-surface"></div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="yours" class="scene" data-mood="paper" data-exit="stars" data-mood-flip="0.72" data-mood-flip-sm="0.82"
+           style="--hold-svh:100; --hold-svh-sm:60; --exit-svh:80; --exit-svh-sm:60" aria-labelledby="yours-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content">
+          <div class="container yours__grid">
+            <div class="yours__text">
+              <p class="overline reveal reveal--up" data-i18n="yours.overline">Yours for good</p>
+              <h2 id="yours-title" class="reveal reveal--up" data-i18n="yours.title">Your passwords are just files. Locked ones.</h2>
+              <p class="lead yours__sub reveal reveal--up" data-i18n="yours.sub">Each password is its own locked file on your computer, in an open format used since 2012. Leave whenever you like: everything leaves with you.</p>
+              <p class="yours__note reveal reveal--up"><span class="yours__note-ico"><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg></span><span class="yours__note-t" data-i18n="yours.pass_note">Already use pass? passGUI opens your passwords as they are. Nothing to convert.</span></p>
+            </div>
+
+            <div class="yours__stage" aria-hidden="true">
+              <div class="yours__fig">
+                <svg class="yours__art" viewBox="0 0 560 520" focusable="false">
+                  <defs>
+                    <mask id="yours-line-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="560" height="520">
+                      <path class="yours__line-reveal" d="M374 356C466 356 506 300 506 154" pathLength="1"/>
+                    </mask>
+                  </defs>
+                  <path class="yours__marks" d="M12 28V12H28M532 12H548V28M548 492V508H532M28 508H12V492"/>
+                  <path class="yours__table" d="M26 491H534"/>
+                  <g class="yours__ghosts">
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(142 58)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(234 58)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(326 58)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(418 58)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(142 138)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(234 138)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(326 138)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(418 138)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(142 218)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(234 218)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(326 218)"/>
+                    <rect class="yours__ghost" x="-32" y="-22" width="64" height="44" rx="6" transform="translate(418 218)"/>
+                  </g>
+                  <g class="yours__win">
+                    <rect class="yw-frame" x="308" y="52" width="240" height="264" rx="14"/>
+                    <path class="yw-bar" d="M308 80H548"/>
+                    <circle class="yw-dot" cx="325" cy="66" r="3.5"/><circle class="yw-dot" cx="338" cy="66" r="3.5"/><circle class="yw-dot" cx="351" cy="66" r="3.5"/>
+                  </g>
+                  <g class="yours__copy">
+                    <path class="yours__line ambient" d="M374 356C466 356 506 300 506 154" mask="url(#yours-line-mask)"/>
+                    <g class="yours__house">
+                      <path class="yh-chim" d="M522 92V74H532V101"/>
+                      <path class="yh-body" d="M470 100V144Q470 148 474 148H538Q542 148 542 144V100L506 70Z"/>
+                      <path class="yh-roof" d="M462 106L506 68L550 106"/>
+                      <path class="yh-door" d="M497 148V130A9 9 0 0 1 515 130V148"/>
+                      <circle class="yh-win" cx="506" cy="104" r="7"/>
+                    </g>
+                  </g>
+                  <g class="yours__laptop">
+                    <rect class="yl-frame" x="166" y="322" width="208" height="144" rx="12"/>
+                    <rect class="yl-screen" x="178" y="334" width="184" height="120" rx="5"/>
+                    <path class="yl-bar" d="M178 352H362"/>
+                    <use class="yl-key" href="#pkey" x="184" y="337" width="12" height="12"/>
+                    <path class="yl-word" d="M202 343H222M228 343H238"/>
+                    <path class="yl-base" d="M134 466H406L395 483Q393 487 387 487H153Q147 487 145 483Z"/>
+                    <path class="yl-notch" d="M248 466V468Q248 471 251 471H289Q292 471 292 468V466"/>
+                    <g class="yours__folder"><path class="yf-back" d="M226 418V364A6 6 0 0 1 232 358H255L264 367H308A6 6 0 0 1 314 373V418Z"/></g>
+                  </g>
+                  <g class="yours__envs">
+                    <g class="yours__env" transform="translate(142 58) rotate(-3)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">email</text></g>
+                    <g class="yours__env" transform="translate(234 58) rotate(2)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">bank</text></g>
+                    <g class="yours__env" transform="translate(326 58) rotate(-1.5)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">wifi</text></g>
+                    <g class="yours__env" transform="translate(418 58) rotate(3)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">work</text></g>
+                    <g class="yours__env" transform="translate(142 138) rotate(1)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">school</text></g>
+                    <g class="yours__env" transform="translate(234 138) rotate(-2.5)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">shop</text></g>
+                    <g class="yours__env" transform="translate(326 138) rotate(2.5)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">phone</text></g>
+                    <g class="yours__env" transform="translate(418 138) rotate(-1)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">cloud</text></g>
+                    <g class="yours__env" transform="translate(142 218) rotate(-3)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">forum</text></g>
+                    <g class="yours__env" transform="translate(234 218) rotate(1.5)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">router</text></g>
+                    <g class="yours__env" transform="translate(326 218) rotate(-2)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">gym</text></g>
+                    <g class="yours__env" transform="translate(418 218) rotate(2)"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><path class="ye-shackle" d="M-4.5 1V-3A4.5 4.5 0 0 1 4.5 -3V1"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/><circle class="ye-hole" cy="5.6" r="1.7"/><text class="ye-lbl" y="29">notes</text></g>
+                  </g>
+                  <g class="yours__folder yours__folder--front"><path class="yf-front" d="M220 382H320L315 415A6 6 0 0 1 309 420H231A6 6 0 0 1 225 415Z"/><path class="yf-tab" d="M258 401H282"/></g>
+                  <g class="yours__fly">
+                    <g class="yours__flyer"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/></g>
+                    <g class="yours__flyer"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/></g>
+                    <g class="yours__flyer"><rect class="ye-body" x="-32" y="-22" width="64" height="44" rx="6"/><path class="ye-flap" d="M-29 -19L0 2L29 -19"/><rect class="ye-lock" x="-7.5" y="0" width="15" height="12" rx="3"/></g>
+                  </g>
+                </svg>
+                <span class="yours__tag yours__tag--folder" data-i18n="yours.folder">Your passwords</span>
+                <span class="yours__tag yours__tag--app" data-i18n="yours.other_app">Any pass-compatible app</span>
+                <span class="yours__tag yours__tag--place" data-i18n="yours.place">A place you choose</span>
+                <div class="yours__pip"></div>
+                <p class="yours__bubble" data-i18n="bubble.yours.pip_wave">Bye! Your files go too.</p>
+              </div>
+            </div>
+
+            <div class="yours__ctl">
+              <span class="sr-only" id="yours-show" data-i18n="yours.show">Show:</span>
+              <div class="yours__switch" role="radiogroup" aria-labelledby="yours-show" data-on="home">
+                <span class="yours__thumb" aria-hidden="true"></span>
+                <button type="button" class="yours__opt" role="radio" aria-checked="true" tabindex="0" data-state="home"><span data-i18n="yours.s_home">On your computer</span></button>
+                <button type="button" class="yours__opt" role="radio" aria-checked="false" tabindex="-1" data-state="leave"><span data-i18n="yours.s_leave">If you switch apps</span></button>
+                <button type="button" class="yours__opt" role="radio" aria-checked="false" tabindex="-1" data-state="copy"><span data-i18n="yours.s_copy">A copy elsewhere</span></button>
+              </div>
+              <div class="yours__caps">
+                <p class="yours__cap is-on" data-state="home"><strong class="yours__cap-k" data-i18n="yours.s_home">On your computer</strong> <span data-i18n="yours.c_home">Each password is its own locked file, in a folder you own.</span></p>
+                <p class="yours__cap" data-state="leave"><strong class="yours__cap-k" data-i18n="yours.s_leave">If you switch apps</strong> <span data-i18n="yours.c_leave">Same files, still yours. Other compatible apps open them. Nothing to export.</span></p>
+                <p class="yours__cap" data-state="copy"><strong class="yours__cap-k" data-i18n="yours.s_copy">A copy elsewhere</strong> <span data-i18n="yours.c_copy">Send copies only where you choose, like your own server. Your passwords stay locked on the way and when they get there.</span></p>
+              </div>
+              <p class="sr-only" aria-live="polite" data-yours-live></p>
+            </div>
+          </div>
+        </div>
+        <div class="yours__ember" aria-hidden="true"></div>
+      </div>
+      <div class="scene__exit" aria-hidden="true"><div class="yours__sky"></div></div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="built-on" class="scene" data-mood="night" data-exit="bubble" data-mood-flip="0.88"
+           style="--hold-svh:60; --hold-svh-sm:0; --exit-svh:80; --exit-svh-sm:60" aria-labelledby="built-on-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content built">
+          <svg class="built__sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+            <symbol id="built-i-lock" viewBox="0 0 24 24"><path d="M7.5 10.5V8a4.5 4.5 0 0 1 9 0v2.5"/><rect x="4.5" y="10.5" width="15" height="11" rx="2.6"/><circle cx="12" cy="15.1" r="1.45"/><path d="M12 16.6v1.9"/></symbol>
+            <symbol id="built-i-drawer" viewBox="0 0 24 24"><rect x="4.5" y="2.5" width="15" height="19" rx="2.2"/><path d="M4.5 12h15"/><path d="M9.6 7.4h4.8"/><path d="M9.6 16.6h4.8"/><path d="M7 21.5v.8M17 21.5v.8"/></symbol>
+            <symbol id="built-i-signpost" viewBox="0 0 24 24"><path d="M12 21.5V2.6"/><path d="M12 4.6h6l2.4 2.35L18 9.3h-6"/><path d="M12 11.6H6.2l-2.4 2.35 2.4 2.35H12"/><path d="M8.6 21.5h6.8"/></symbol>
+            <symbol id="built-i-girder" viewBox="0 0 24 24"><path d="M2.5 7.5h19M2.5 16.5h19"/><path d="M2.5 7.5v9M21.5 7.5v9"/><path d="M2.5 16.5 7.25 7.5 12 16.5l4.75-9 4.75 9"/></symbol>
+            <symbol id="built-i-brush" viewBox="0 0 24 24"><path d="M13.6 10.4 19.5 4.5a1.55 1.55 0 0 1 2.2 2.2l-5.9 5.9"/><path d="m12.2 9.4 4.6 4.6"/><path d="M12.6 10.4c-2.7-.5-5.1 1-5.6 3.6-.4 2.2-1.3 4.1-3.4 5.7 2.9.7 6.2-.1 8.1-2 1.6-1.6 2.3-3.6 1.9-5.3"/></symbol>
+          </svg>
+
+          <header class="built__head container">
+            <p class="overline reveal reveal--up" data-i18n="built.overline">Under the hood</p>
+            <h2 id="built-on-title" class="reveal reveal--up" data-i18n="built.title">Built on open tools, some trusted for decades.</h2>
+            <p class="lead reveal reveal--up" data-i18n="built.sub">We didn't reinvent the lock. passGUI is a friendly face for open tools with a long track record.</p>
+          </header>
+
+          <div class="built__sky">
+            <div class="built__stage">
+              <svg class="built__orbits" viewBox="-480 -260 960 520" aria-hidden="true" focusable="false">
+                <ellipse class="built__ring built__ring--1" rx="220" ry="92.4" transform="rotate(-12)"/>
+                <ellipse class="built__ring built__ring--2" rx="320" ry="134.4" transform="rotate(-12)"/>
+                <path class="built__ring built__ring--3" transform="rotate(-12)" d="M0 -176.40C231.96 -176.40 420 -97.42 420 0C420 97.42 231.96 176.40 0 176.40C-231.96 176.40 -420 97.42 -420 0C-420 -97.42 -231.96 -176.40 0 -176.40Z"/>
+              </svg>
+              <svg class="built__links" viewBox="-480 -260 960 520" aria-hidden="true" focusable="false">
+                <line class="built__spoke" x1="0" y1="0" x2="-138.58" y2="96.25"/>
+                <line class="built__spoke" x1="0" y1="0" x2="138.58" y2="-96.25"/>
+                <line class="built__spoke" x1="0" y1="0" x2="-241.09" y2="-45.91"/>
+                <line class="built__spoke" x1="0" y1="0" x2="72.34" y2="164.28"/>
+                <line class="built__spoke" x1="0" y1="0" x2="-0.73" y2="-179.5"/>
+                <circle class="built__tip" r="4" cx="0" cy="0"/>
+                <circle class="built__tip" r="4" cx="0" cy="0"/>
+                <circle class="built__tip" r="4" cx="0" cy="0"/>
+                <circle class="built__tip" r="4" cx="0" cy="0"/>
+                <circle class="built__tip" r="4" cx="0" cy="0"/>
+                <g class="built__minis">
+                  <g transform="translate(-138.58 96.25)"><circle r="40"/><use href="#built-i-lock" x="-22" y="-22" width="44" height="44"/></g>
+                  <g transform="translate(138.58 -96.25)"><circle r="40"/><use href="#built-i-drawer" x="-22" y="-22" width="44" height="44"/></g>
+                  <g transform="translate(-241.09 -45.91)"><circle r="40"/><use href="#built-i-signpost" x="-22" y="-22" width="44" height="44"/></g>
+                  <g transform="translate(72.34 164.28)"><circle r="40"/><use href="#built-i-girder" x="-22" y="-22" width="44" height="44"/></g>
+                  <g transform="translate(-0.73 -179.5)"><circle r="40"/><use href="#built-i-brush" x="-22" y="-22" width="44" height="44"/></g>
+                </g>
+              </svg>
+
+              <div class="built__sparks" aria-hidden="true">
+                <span class="built__spark built__spark--1"><svg viewBox="-10 -10 20 20" focusable="false"><path class="ambient" d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/></svg></span>
+                <span class="built__spark built__spark--2"><svg viewBox="-10 -10 20 20" focusable="false"><path class="ambient" d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/></svg></span>
+                <span class="built__spark built__spark--3"><svg viewBox="-10 -10 20 20" focusable="false"><path class="ambient" d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/></svg></span>
+                <span class="built__spark built__spark--4"><svg viewBox="-10 -10 20 20" focusable="false"><path class="ambient" d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/></svg></span>
+              </div>
+
+              <span class="built__sat built__sat--1" data-orbit="2" data-angle="160" data-period="48" aria-hidden="true"></span>
+              <span class="built__sat built__sat--2" data-orbit="1" data-angle="300" data-period="-66" aria-hidden="true"></span>
+              <span class="built__sat built__sat--3" data-orbit="0" data-angle="80" data-period="36" aria-hidden="true"></span>
+
+              <div class="built__tile" aria-hidden="true">
+                <span class="built__pulse"></span>
+                <svg class="built__mark" viewBox="32 32 448 448" focusable="false">
+                  <rect x="32" y="32" width="448" height="448" rx="104" fill="url(#bm-tile)"/>
+                  <rect x="32" y="32" width="448" height="448" rx="104" fill="url(#bm-glow)"/>
+                  <rect x="33" y="33" width="446" height="446" rx="103" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="2"/>
+                  <g class="built__key"><g transform="translate(256 260) scale(0.86) translate(-256 -256)">
+                    <path fill="#05070C" opacity="0.3" transform="translate(0 10)" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/>
+                    <path fill="url(#bm-brass)" fill-rule="evenodd" d="M165 104H261A100 100 0 0 1 261 304H211V334H257Q265 334 265 342V356H237V378H265V400Q265 408 257 408H163L151 396V118Q151 104 165 104ZM223 204A38 38 0 1 0 299 204A38 38 0 1 0 223 204Z"/>
+                  </g></g>
+                </svg>
+              </div>
+
+              <ul class="built__nodes" aria-label="Tools on the orbit" data-i18n-attr="aria-label:built.nodes_label">
+                <li class="built__node built__node--gnupg is-lit is-left" data-orbit="0" data-angle="200">
+                  <button type="button" class="built__btn" aria-describedby="built-line-gnupg" aria-expanded="false" aria-controls="built-card-gnupg">
+                    <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-lock"/></svg></span>
+                    <span class="built__label"><span class="built__name" data-i18n="built.n.gnupg.name">GnuPG</span> <span class="built__tag" data-i18n="built.n.gnupg.tag">since 1999</span></span>
+                  </button>
+                  <div class="built__card" id="built-card-gnupg"><p class="built__line" id="built-line-gnupg" data-i18n="built.n.gnupg.line"><span class="built__lede">The lock.</span> Open encryption that anyone can inspect.</p></div>
+                </li>
+                <li class="built__node built__node--pass is-lit is-up" data-orbit="0" data-angle="20">
+                  <button type="button" class="built__btn" aria-describedby="built-line-pass" aria-expanded="false" aria-controls="built-card-pass">
+                    <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-drawer"/></svg></span>
+                    <span class="built__label"><span class="built__name" data-i18n="built.n.pass.name">pass</span> <span class="built__tag" data-i18n="built.n.pass.tag">since 2012</span></span>
+                  </button>
+                  <div class="built__card" id="built-card-pass"><p class="built__line" id="built-line-pass" data-i18n="built.n.pass.line"><span class="built__lede">The filing cabinet.</span> One locked file per password.</p></div>
+                </li>
+                <li class="built__node built__node--git is-lit is-up is-left" data-orbit="1" data-angle="110">
+                  <button type="button" class="built__btn" aria-describedby="built-line-git" aria-expanded="false" aria-controls="built-card-git">
+                    <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-signpost"/></svg></span>
+                    <span class="built__label"><span class="built__name" data-i18n="built.n.git.name">Git</span> <span class="built__tag" data-i18n="built.n.git.tag">history</span></span>
+                  </button>
+                  <div class="built__card" id="built-card-git"><p class="built__line" id="built-line-git" data-i18n="built.n.git.line"><span class="built__lede">The logbook.</span> Every change remembered, and copies where you choose.</p></div>
+                </li>
+                <li class="built__node built__node--rust is-lit" data-orbit="2" data-angle="250">
+                  <button type="button" class="built__btn" aria-describedby="built-line-rust" aria-expanded="false" aria-controls="built-card-rust">
+                    <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-girder"/></svg></span>
+                    <span class="built__label"><span class="built__name" data-i18n="built.n.rust.name">Rust</span> <span class="built__tag" data-i18n="built.n.rust.tag">native</span></span>
+                  </button>
+                  <div class="built__card" id="built-card-rust"><p class="built__line" id="built-line-rust" data-i18n="built.n.rust.line"><span class="built__lede">The frame.</span> Light and quick, with no browser inside.</p></div>
+                </li>
+                <li class="built__node built__node--rune is-lit is-up is-left" data-orbit="2" data-angle="60">
+                  <button type="button" class="built__btn" aria-describedby="built-line-rune" aria-expanded="false" aria-controls="built-card-rune">
+                    <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-brush"/></svg></span>
+                    <span class="built__label"><span class="built__name" data-i18n="built.n.rune.name">Rune</span> <span class="built__tag" data-i18n="built.n.rune.tag">interface</span></span>
+                  </button>
+                  <div class="built__card" id="built-card-rune"><p class="built__line" id="built-line-rune" data-i18n="built.n.rune.line"><span class="built__lede">The paintbrush.</span> It draws every window and button you see.</p></div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <ol class="built__timeline container" aria-label="What passGUI is built on" data-i18n-attr="aria-label:built.timeline_label">
+            <li class="built__step reveal reveal--up">
+              <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-lock"/></svg></span>
+              <div class="built__step-text">
+                <h3 class="built__step-head"><span data-i18n="built.n.gnupg.name">GnuPG</span> <span class="built__tag" data-i18n="built.n.gnupg.tag">since 1999</span></h3>
+                <p class="built__line" data-i18n="built.n.gnupg.line"><span class="built__lede">The lock.</span> Open encryption that anyone can inspect.</p>
+              </div>
+            </li>
+            <li class="built__step reveal reveal--up">
+              <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-drawer"/></svg></span>
+              <div class="built__step-text">
+                <h3 class="built__step-head"><span data-i18n="built.n.pass.name">pass</span> <span class="built__tag" data-i18n="built.n.pass.tag">since 2012</span></h3>
+                <p class="built__line" data-i18n="built.n.pass.line"><span class="built__lede">The filing cabinet.</span> One locked file per password.</p>
+              </div>
+            </li>
+            <li class="built__step reveal reveal--up">
+              <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-signpost"/></svg></span>
+              <div class="built__step-text">
+                <h3 class="built__step-head"><span data-i18n="built.n.git.name">Git</span> <span class="built__tag" data-i18n="built.n.git.tag">history</span></h3>
+                <p class="built__line" data-i18n="built.n.git.line"><span class="built__lede">The logbook.</span> Every change remembered, and copies where you choose.</p>
+              </div>
+            </li>
+            <li class="built__step reveal reveal--up">
+              <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-girder"/></svg></span>
+              <div class="built__step-text">
+                <h3 class="built__step-head"><span data-i18n="built.n.rust.name">Rust</span> <span class="built__tag" data-i18n="built.n.rust.tag">native</span></h3>
+                <p class="built__line" data-i18n="built.n.rust.line"><span class="built__lede">The frame.</span> Light and quick, with no browser inside.</p>
+              </div>
+            </li>
+            <li class="built__step reveal reveal--up">
+              <span class="built__disc" aria-hidden="true"><svg class="ico built__ico" focusable="false"><use href="#built-i-brush"/></svg></span>
+              <div class="built__step-text">
+                <h3 class="built__step-head"><span data-i18n="built.n.rune.name">Rune</span> <span class="built__tag" data-i18n="built.n.rune.tag">interface</span></h3>
+                <p class="built__line" data-i18n="built.n.rune.line"><span class="built__lede">The paintbrush.</span> It draws every window and button you see.</p>
+              </div>
+            </li>
+          </ol>
+
+          <p class="built__foot">
+            <a class="btn btn--ghost btn--pill built__link" href="https://github.com/gustavoilhamorais/passGUI" data-href="REPO_URL" rel="noopener">
+              <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-github"/></svg>
+              <span data-i18n="built.link">Technical details on GitHub →</span>
+            </a>
+          </p>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <svg class="built__morph" focusable="false" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="built-paper" patternUnits="userSpaceOnUse" width="200" height="200">
+              <rect class="built__paper" width="200" height="200"/>
+              <image href="assets/paper-grain.png" width="200" height="200"/>
+            </pattern>
+          </defs>
+          <path class="built__bubble" d="M0 0Z"/>
+          <path class="built__outline" d="M0 0Z"/>
+          <path class="built__rim" d="M0 0Z"/>
+        </svg>
+        <div class="built__typing"><i class="ambient"></i><i class="ambient"></i><i class="ambient"></i></div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="faq" class="scene" data-mood="paper" data-exit="doors" data-mood-flip="0.75" data-mood-flip-sm="0.7"
+           style="--hold-svh:60; --hold-svh-sm:40; --exit-svh:90; --exit-svh-sm:70" aria-labelledby="faq-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content">
+          <div class="faq__stage container">
+            <header class="faq__head">
+              <p class="overline reveal reveal--up" data-i18n="faq.overline">Questions</p>
+              <h2 id="faq-title" class="faq__title reveal reveal--up" data-i18n="faq.title">Ask away.</h2>
+              <div class="faq__lede">
+                <p class="faq__sub reveal reveal--up" data-i18n="faq.sub">Pick a question. Pip answers.</p>
+                <button type="button" class="faq__toggle reveal reveal--up" aria-expanded="false" aria-controls="faq-list">
+                  <svg class="ico ico--sm faq__toggle-ico" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>
+                  <span class="faq__toggle-list" data-i18n="faq.as_list">See all answers as a list</span>
+                  <span class="faq__toggle-chat" data-i18n="faq.as_chat">Back to the chat</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="faq__chat reveal reveal--up">
+              <div class="faq__win">
+                <div class="faq__bar-top">
+                  <span class="faq__ava" data-faq-ava aria-hidden="true"></span>
+                  <span class="faq__who">
+                    <span class="faq__name" data-i18n="faq.pip_name">Pip</span>
+                    <span class="faq__status"><span class="faq__dot" aria-hidden="true"></span><span class="faq__status-on" data-i18n="faq.pip_status">replies right away</span><span class="faq__status-typing" data-i18n="faq.typing">Pip is typing…</span></span>
+                  </span>
+                </div>
+                <div class="faq__thread" role="log" aria-live="polite" tabindex="0" aria-label="Chat with Pip" data-i18n-attr="aria-label:faq.thread_label"></div>
+                <div class="faq__tray">
+                  <div class="faq__chips" role="group" aria-label="Questions you can ask" data-i18n-attr="aria-label:faq.chips_label">
+                    <button type="button" class="faq__chip" data-q="1"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q1">Is it really free?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="2"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q2">Do I need to be good with computers?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="3"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q3">Where do my passwords live?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="4"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q4">What if I forget my main password?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="5"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q5">What if my computer breaks?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="6"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q6">Does it work on my phone or on Windows?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="11"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q11">Is the app in other languages?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="7"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q7">Is it safe?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="8"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q8">My browser already saves passwords.</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="9"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q9">I already use pass. Will it change my files?</span><span class="sr-only faq__asked"></span></button>
+                    <button type="button" class="faq__chip" data-q="10"><svg class="ico faq__tick" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span data-i18n="faq.q10">Who makes it, and who pays for it?</span><span class="sr-only faq__asked"></span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq__list" id="faq-list">
+              <details class="faq__item"><summary><span id="faq-q1" data-i18n="faq.q1">Is it really free?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a1" data-i18n="faq.a1">Yes. No trial, no plans, no ads. It's in the public domain, so it belongs to everyone, and there are no servers to pay for.</p></details>
+              <details class="faq__item"><summary><span id="faq-q2" data-i18n="faq.q2">Do I need to be good with computers?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a2" data-i18n="faq.a2">No. The first time, it walks you through every step and even makes your key for you. Two honest notes: on Mac, installing takes a few commands in the Terminal for now. And syncing between computers needs a place to keep copies, like your own server. For that part, call your techie friend.</p></details>
+              <details class="faq__item"><summary><span id="faq-q3" data-i18n="faq.q3">Where do my passwords live?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a3" data-i18n="faq.a3">On your computer, in a folder you own. Each one is a locked file. Nothing goes anywhere unless you set up copies, and then only to a place you choose.</p></details>
+              <details class="faq__item"><summary><span id="faq-q4" data-i18n="faq.q4">What if I forget my main password?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a4" data-i18n="faq.a4">Nobody can reset it, not even us. There's no spare key, which also means there's no back door. So pick one you'll remember, and keep a backup of your key somewhere safe.</p></details>
+              <details class="faq__item"><summary><span id="faq-q5" data-i18n="faq.q5">What if my computer breaks?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a5" data-i18n="faq.a5">Turn on history and keep a copy in a place you choose, like your own server. Keep a backup of your key too. On a new computer, passGUI can bring your passwords back from that copy.</p></details>
+              <details class="faq__item"><summary><span id="faq-q6" data-i18n="faq.q6">Does it work on my phone or on Windows?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a6" data-i18n-html="faq.a6_html">Not yet. Today it runs on Linux, and on Mac if you install it with <a href="https://github.com/gustavoilhamorais/passGUI#macos" data-href="MAC_BUILD_URL" rel="noopener">a few commands in the Terminal</a>. Other apps that read the pass format can open the same passwords.</p></details>
+              <details class="faq__item"><summary><span id="faq-q11" data-i18n="faq.q11">Is the app in other languages?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a11" data-i18n-html="faq.a11_html">Not yet. The app is in English for now. Want to help translate it? <a href="https://github.com/gustavoilhamorais/passGUI/issues/new?title=Translation%20help" data-href="TRANSLATE_URL" rel="noopener">Tell us on GitHub</a>.</p></details>
+              <details class="faq__item"><summary><span id="faq-q7" data-i18n="faq.q7">Is it safe?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a7" data-i18n-html="faq.a7_html">Here's what it does, so you can judge. Each password is locked in its own file, with open encryption that's been in use since 1999. Copied passwords stay out of clipboard history and vanish after 45 seconds (you can change that). What you opened is wiped from memory when you lock, step away or close the window. It warns you if your desktop would unlock it without asking, and can fix that. It opens nothing until you click it. And <a href="https://github.com/gustavoilhamorais/passGUI" data-href="REPO_URL" rel="noopener">the code is public</a>, so anyone can check.</p></details>
+              <details class="faq__item"><summary><span id="faq-q8" data-i18n="faq.q8">My browser already saves passwords.</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a8" data-i18n="faq.a8">Fair enough. Here's the difference: passGUI isn't tied to one browser or one account. It also keeps login codes, cards and notes, in files you own. One thing to know: it doesn't fill in websites for you. You copy and paste, and it clears what you copied.</p></details>
+              <details class="faq__item"><summary><span id="faq-q9" data-i18n="faq.q9">I already use pass. Will it change my files?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a9" data-i18n="faq.a9">No conversion needed. passGUI opens your store as it is, works with your GPG key and pass git, and keeps the same format. pass in your terminal keeps working as before.</p></details>
+              <details class="faq__item"><summary><span id="faq-q10" data-i18n="faq.q10">Who makes it, and who pays for it?</span><svg class="ico faq__chev" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary><p class="faq__a" id="faq-a10" data-i18n-html="faq.a10_html">It's made in the open. <a href="https://dpwai.com.br" data-href="DPWAI_URL" rel="noopener">DPWAI</a>, a Brazilian company, supports and maintains it, together with @ilhamorais and contributors. Using it costs nothing: people give their time, and supporters like DPWAI help keep it going.</p></details>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <div class="faq__plate mood-brass"></div>
+        <div class="faq__door faq__door--r"><span class="faq__seal"></span><span class="faq__bolt"></span><span class="faq__rivets"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div class="faq__door faq__door--l"><span class="faq__seal"></span><span class="faq__bolt"></span><span class="faq__rivets"><i></i><i></i><i></i><i></i><i></i></span>
+          <div class="faq__lock">
+            <svg class="faq__wheel" viewBox="-100 -100 200 200" focusable="false">
+              <g class="faq__dial">
+                <path class="faq__ticks" d="M88 0H97M62.2 62.2L68.6 68.6M0 88V97M-62.2 62.2L-68.6 68.6M-88 0H-97M-62.2 -62.2L-68.6 -68.6M0 -88V-97M62.2 -62.2L68.6 -68.6"/>
+                <circle class="faq__plate-c" r="82"/>
+                <circle class="faq__groove" r="74"/>
+              </g>
+              <g class="faq__spin">
+                <g class="faq__spokes"><path class="faq__spoke-o" d="M20 0H74M10 17.3L37 64.1M-10 17.3L-37 64.1M-20 0H-74M-10 -17.3L-37 -64.1M10 -17.3L37 -64.1"/><path class="faq__spoke-i" d="M20 0H74M10 17.3L37 64.1M-10 17.3L-37 64.1M-20 0H-74M-10 -17.3L-37 -64.1M10 -17.3L37 -64.1"/></g>
+                <circle class="faq__ring-o" r="58"/><circle class="faq__ring-i" r="58"/>
+                <g class="faq__knobs"><circle cx="77" cy="0" r="8"/><circle cx="38.5" cy="66.7" r="8"/><circle cx="-38.5" cy="66.7" r="8"/><circle cx="-77" cy="0" r="8"/><circle cx="-38.5" cy="-66.7" r="8"/><circle cx="38.5" cy="-66.7" r="8"/></g>
+                <circle class="faq__notch" cx="0" cy="-58" r="3.2"/>
+              </g>
+              <path class="faq__ring-hl" d="M-49.5 -30.2A58 58 0 0 1 -18 -55.1"/>
+              <circle class="faq__hub" r="24"/>
+              <path class="faq__keyhole" d="M0 -10A6 6 0 0 1 3.4 0.9L5.5 10H-5.5L-3.4 0.9A6 6 0 0 1 0 -10Z"/>
+            </svg>
+            <span class="faq__sill"></span>
+            <div class="faq__pip" data-faq-pip></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="support" class="scene" data-mood="brass" data-exit="slot" data-shader-shape="slot" data-shader-origin="0.3,0.7,0.0"
+           style="--hold-svh:15; --hold-svh-sm:30; --exit-svh:80; --exit-svh-sm:60" aria-labelledby="support-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content">
+          <div class="container sp">
+            <header class="sp__head sx">
+              <div class="sp__title">
+                <p class="overline reveal reveal--up" data-i18n="support.overline">Supporters &amp; maintainers</p>
+                <h2 id="support-title" class="reveal reveal--up" data-i18n="support.title">Kept going by people, not subscriptions.</h2>
+              </div>
+              <p class="lead sp__sub reveal reveal--up" data-i18n="support.sub">passGUI is free for everyone because people, and companies like DPWAI, chip in with time and care.</p>
+            </header>
+
+            <ul class="sp__wall sx" aria-label="Supporters and maintainers" data-i18n-attr="aria-label:support.wall_label">
+              <li class="plq plq--dpwai reveal reveal--up">
+                <div class="plq__pip" aria-hidden="true">
+                  <svg class="plq__spark" viewBox="-10 -10 20 20" focusable="false"><path d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/></svg>
+                  <svg class="plq__spark" viewBox="-10 -10 20 20" focusable="false"><path d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/></svg>
+                  <svg class="plq__spark" viewBox="-10 -10 20 20" focusable="false"><path d="M0 -10Q0 0 10 0Q0 0 0 10Q0 0 -10 0Q0 0 0 -10Z"/></svg>
+                </div>
+                <div class="dp__top">
+                  <h3 class="dp__logo"><img src="assets/brand/dpwai.svg" width="68" height="72" alt="DPWAI" data-i18n-attr="alt:support.dpwai_logo_alt" loading="lazy" decoding="async"></h3>
+                  <div class="dp__id">
+                    <p class="dp__role" data-i18n="support.dpwai_role">Supporter &amp; maintainer</p>
+                    <p class="dp__desc" data-i18n="support.dpwai_desc">Data engineering and AI for businesses, from Brazil.</p>
+                  </div>
+                </div>
+                <figure class="dp__motto">
+                  <blockquote lang="pt-BR"><p data-i18n="support.dpwai_motto">Seja dono dos seus dados.</p></blockquote>
+                  <figcaption class="dp__foot">
+                    <span lang="en" class="dp__gloss">(Own your data.)</span>
+                    <a class="dp__link" href="https://dpwai.com.br" data-href="DPWAI_URL" rel="noopener" aria-label="DPWAI's website, dpwai.com.br" data-i18n-attr="aria-label:support.dpwai_link_label"><span data-i18n="support.dpwai_link">dpwai.com.br ↗</span></a>
+                  </figcaption>
+                </figure>
+              </li>
+
+              <li class="plq plq--maint reveal reveal--up">
+                <svg class="mt__seal" aria-hidden="true" focusable="false"><use href="#pkey"/></svg>
+                <p class="overline mt__role" data-i18n="support.maint_role">Maintainer</p>
+                <h3 class="mt__name">
+                  <a class="mt__handle" href="https://x.com/ilhamorais" data-href="X_URL" rel="noopener" aria-label="@ilhamorais on X" data-i18n-attr="aria-label:support.maint_x_label">
+                    <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg><span class="mt__at">@ilhamorais</span>
+                  </a>
+                </h3>
+                <a class="mt__contrib" href="https://github.com/gustavoilhamorais/passGUI/graphs/contributors" data-href="CONTRIB_URL" rel="noopener" aria-label="…and contributors: everyone who has contributed, on GitHub" data-i18n-attr="aria-label:support.contrib_label">
+                  <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-github"/></svg><span data-i18n="support.contrib">…and contributors</span><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg>
+                </a>
+              </li>
+
+              <li class="plq plq--open reveal reveal--up">
+                <h3 class="op__title" data-i18n="support.open">This spot is open for your company.</h3>
+                <a class="btn btn--sm btn--ink op__btn" href="https://x.com/ilhamorais" data-href="SPONSOR_CONTACT_URL" rel="noopener" aria-describedby="support-open-micro"><span data-i18n="support.open_btn">Become a supporter</span></a>
+                <p class="op__micro" id="support-open-micro" data-i18n-html="support.open_micro_html">Say hi on X or <a href="https://github.com/gustavoilhamorais/passGUI/issues/new" data-href="ISSUES_URL" rel="noopener">GitHub</a>.</p>
+              </li>
+
+              <li class="plq plq--open plq--room reveal reveal--up">
+                <span class="op__plus" aria-hidden="true"></span>
+                <h3 class="op__title" data-i18n="support.open_2">Room for one more.</h3>
+              </li>
+            </ul>
+
+            <div class="sp__cta sx">
+              <div class="sp__cta-in reveal reveal--up">
+                <a class="btn btn--lg btn--ink sp__btn" href="https://github.com/gustavoilhamorais/passGUI" data-href="SUPPORT_URL" rel="noopener" aria-describedby="support-cta-micro">
+                  <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg><span data-i18n="support.cta_star">Star passGUI on GitHub</span>
+                </a>
+                <div class="sp__cta-copy">
+                  <p class="sp__micro" id="support-cta-micro" data-i18n="support.cta_micro_star">Today, help is free: a star and a share go a long way.</p>
+                  <p class="sp__honest" data-i18n="support.honest">There's no donate button yet. When there is, it'll be right here.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="sp__freehead sx">
+              <h3 class="sp__free-title reveal reveal--up" data-i18n="support.free_title">Want to help? The best ways cost nothing.</h3>
+            </div>
+            <ul class="sp__punch">
+              <li class="pc reveal reveal--up">
+                <div class="pc__in sx">
+                  <div class="pc__card">
+                    <span class="pc__hole" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    <svg class="ico pc__ico" aria-hidden="true" focusable="false"><use href="#i-star"/></svg>
+                    <a class="pc__title" href="https://github.com/gustavoilhamorais/passGUI" data-href="REPO_URL" rel="noopener" data-punch aria-label="Star it on GitHub (passGUI repository)" data-i18n-attr="aria-label:support.p_star.label" aria-describedby="support-pc-star-line" data-i18n="support.p_star.title">Star it on GitHub</a>
+                    <span class="pc__line" id="support-pc-star-line" aria-hidden="true" data-i18n="support.p_star.line">Helps others find it.</span>
+                  </div>
+                </div>
+              </li>
+              <li class="pc pc--share reveal reveal--up">
+                <div class="pc__in sx">
+                  <div class="pc__card">
+                    <span class="pc__hole" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    <svg class="ico pc__ico" aria-hidden="true" focusable="false"><use href="#i-share-2"/></svg>
+                    <span class="pc__title" id="support-pc-share-title" data-i18n="support.p_share.title">Share it with someone</span>
+                    <span class="pc__line" id="support-pc-share-line" data-i18n="support.p_share.line">Like someone always clicking “forgot password”.</span>
+                    <button type="button" class="pc__hit" data-punch="share" aria-labelledby="support-pc-share-title" aria-describedby="support-pc-share-line" disabled></button>
+                  </div>
+                  <a class="pc__x" href="https://x.com/intent/post?text=passGUI%20keeps%20your%20passwords%20on%20your%20own%20computer.%20Free%2C%20no%20account%2C%20no%20tracking." rel="noopener" data-x-intent>
+                    <svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-x"/></svg><span data-i18n="support.p_share.x">Share on X</span>
+                  </a>
+                </div>
+              </li>
+              <li class="pc reveal reveal--up">
+                <div class="pc__in sx">
+                  <div class="pc__card">
+                    <span class="pc__hole" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    <svg class="ico pc__ico" aria-hidden="true" focusable="false"><use href="#i-bug"/></svg>
+                    <a class="pc__title" href="https://github.com/gustavoilhamorais/passGUI/issues/new" data-href="ISSUES_URL" rel="noopener" data-punch aria-label="Found a bug? Tell us on GitHub" data-i18n-attr="aria-label:support.p_bug.label" aria-describedby="support-pc-bug-line" data-i18n="support.p_bug.title">Found a bug? Tell us</a>
+                    <span class="pc__line" id="support-pc-bug-line" aria-hidden="true" data-i18n="support.p_bug.line">Every report helps.</span>
+                  </div>
+                </div>
+              </li>
+              <li class="pc reveal reveal--up">
+                <div class="pc__in sx">
+                  <div class="pc__card">
+                    <span class="pc__hole" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    <svg class="ico pc__ico" aria-hidden="true" focusable="false"><use href="#i-languages"/></svg>
+                    <a class="pc__title" href="https://github.com/gustavoilhamorais/passGUI/issues/new?title=Translation%20help" data-href="TRANSLATE_URL" rel="noopener" data-punch aria-label="Help translate on GitHub" data-i18n-attr="aria-label:support.p_translate.label" aria-describedby="support-pc-translate-line" data-i18n="support.p_translate.title">Help translate</a>
+                    <span class="pc__line" id="support-pc-translate-line" aria-hidden="true" data-i18n="support.p_translate.line">The app only speaks English, for now.</span>
+                  </div>
+                </div>
+              </li>
+              <li class="pc reveal reveal--up">
+                <div class="pc__in sx">
+                  <div class="pc__card">
+                    <span class="pc__hole" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    <svg class="ico pc__ico" aria-hidden="true" focusable="false"><use href="#i-code"/></svg>
+                    <a class="pc__title" href="https://github.com/gustavoilhamorais/passGUI" data-href="REPO_URL" rel="noopener" data-punch aria-label="Contribute on GitHub" data-i18n-attr="aria-label:support.p_code.label" aria-describedby="support-pc-code-line" data-i18n="support.p_code.title">Contribute</a>
+                    <span class="pc__line" id="support-pc-code-line" aria-hidden="true" data-i18n="support.p_code.line">Code, design, docs.</span>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <span class="slot sp__rest" aria-hidden="true"></span>
+      </div>
+      <div class="scene__exit" aria-hidden="true">
+        <div class="sp__ink mood-warm"></div>
+        <div class="sp__slot"><span class="slot"></span></div>
+      </div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+  <section id="download" class="scene" data-mood="warm" data-exit="tear"
+           style="--exit-svh:60; --exit-svh-sm:50" aria-labelledby="download-title">
+    <div class="scene__body">
+      <div class="scene__cut">
+        <div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content dl">
+          <div class="dl__stage">
+            <p class="overline dl__overline" data-i18n="download.overline">Take it home</p>
+            <span class="slot dl__slot" aria-hidden="true"></span>
+            <div class="dl__feed">
+              <div class="rc" data-mood="paper" role="region" aria-label="Your receipt" data-i18n-attr="aria-label:download.receipt_label">
+                <div class="rc__main">
+                  <div class="rc__paper">
+                    <header class="rc__head">
+                      <p class="rc__brand" aria-hidden="true">
+                        <svg class="brand-tile rc__tile" focusable="false"><use href="#brand-mark"/></svg>
+                        <span class="wordmark">pass<span>GUI</span></span>
+                      </p>
+                      <h2 id="download-title" class="rc__title" data-i18n="download.title">Bring your passwords home.</h2>
+                      <p class="rc__sub" data-i18n="download.sub">Free, for everyone. Nothing to sign up for, nothing to cancel.</p>
+                    </header>
+
+                    <div class="rc__cta">
+                      <a class="btn btn--lg btn--block rc__primary" href="#download-pick" data-cta-primary>
+                        <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-down"/></svg>
+                        <span data-i18n="cta.unknown.label">Download free</span>
+                      </a>
+                      <p class="rc__micro"><span data-i18n="cta.unknown.micro">No account · For Linux and Mac</span></p>
+                      <p class="rc__arm" hidden></p>
+                    </div>
+
+                    <hr class="rc__rule">
+                    <h3 class="rc__h" id="download-pick" data-i18n="download.pick">Pick your copy</h3>
+                    <ul class="pl" aria-labelledby="download-pick">
+                      <li class="pl__row" data-line="linux">
+                        <p class="pl__label"><span data-i18n="download.deb" data-split>Linux · .deb, for Debian, Ubuntu, Pop!_OS and similar · 64-bit Intel/AMD</span><span class="pl__tag" data-i18n="download.recommended" hidden>looks like your system</span></p>
+                        <a class="btn btn--sm btn--ghost pl__btn" href="https://github.com/gustavoilhamorais/passGUI/releases/download/v0.2.0/passgui_0.2.0_amd64.deb" data-href="DEB_URL" rel="noopener" aria-label="Download the .deb for Linux, version 0.2.0" data-i18n-attr="aria-label:download.deb_label">
+                          <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span data-i18n="download.btn">Download</span>
+                        </a>
+                      </li>
+                      <li class="pl__row" data-line="appimage">
+                        <p class="pl__label"><span data-i18n="download.appimage" data-split>Linux · AppImage, any 64-bit Linux (Intel/AMD)</span></p>
+                        <a class="btn btn--sm btn--ghost pl__btn" href="https://github.com/gustavoilhamorais/passGUI/releases/download/v0.2.0/passGUI-0.2.0-x86_64.AppImage" data-href="APPIMAGE_URL" rel="noopener" aria-label="Download the AppImage for Linux, version 0.2.0" data-i18n-attr="aria-label:download.appimage_label">
+                          <svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span data-i18n="download.btn">Download</span>
+                        </a>
+                      </li>
+                      <li class="pl__row" data-line="mac">
+                        <p class="pl__label"><span data-i18n="download.mac" data-split>macOS · no installer yet; install it with a few Terminal commands</span><span class="pl__tag" data-i18n="download.recommended" hidden>looks like your system</span></p>
+                        <a class="btn btn--sm btn--ghost pl__btn" href="https://github.com/gustavoilhamorais/passGUI#macos" data-href="MAC_BUILD_URL" rel="noopener" aria-label="See the steps to install on Mac, on GitHub" data-i18n-attr="aria-label:download.mac_label">
+                          <span data-i18n="download.btn_mac">See the steps</span><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg>
+                        </a>
+                      </li>
+                      <li class="pl__row pl__row--no" data-line="windows">
+                        <p class="pl__leader"><span class="pl__name" data-i18n="download.windows">Windows</span><span class="pl__dots" aria-hidden="true"></span><span class="pl__val" data-i18n="download.notyet">not yet</span></p>
+                        <span class="pl__tag" data-i18n="download.recommended" hidden>looks like your system</span>
+                      </li>
+                      <li class="pl__row pl__row--no" data-line="phones">
+                        <p class="pl__leader"><span class="pl__name" data-i18n="download.phones">Phones</span><span class="pl__dots" aria-hidden="true"></span><span class="pl__val" data-i18n="download.notyet">not yet</span></p>
+                        <span class="pl__tag" data-i18n="download.recommended" hidden>looks like your system</span>
+                      </li>
+                    </ul>
+
+                    <hr class="rc__rule">
+                    <dl class="cost">
+                      <div class="cost__row"><dt data-i18n="download.cost_app">App</dt><dd data-amount>0.00</dd></div>
+                      <div class="cost__row"><dt data-i18n="download.cost_account">Account</dt><dd data-i18n="download.cost_account_v">not needed</dd></div>
+                      <div class="cost__row"><dt data-i18n="download.cost_sub">Subscription</dt><dd data-amount>0.00</dd></div>
+                      <div class="cost__row"><dt data-i18n="download.cost_ads">Ads</dt><dd data-i18n="download.cost_ads_v">none</dd></div>
+                      <div class="cost__row"><dt data-i18n="download.cost_tracking">Tracking</dt><dd data-i18n="download.cost_tracking_v">none</dd></div>
+                      <div class="cost__row"><dt data-i18n="download.cost_leave">Fee to leave</dt><dd data-amount>0.00</dd></div>
+                      <div class="cost__row"><dt data-i18n="download.cost_yours">Your passwords</dt><dd data-i18n="download.cost_yours_v">yours</dd></div>
+                    </dl>
+                    <div class="cost__total">
+                      <p class="cost__line" aria-hidden="true"><span class="cost__tl" data-i18n="download.total">Total</span><span class="cost__tv" data-total>0.00, forever</span></p>
+                      <p class="sr-only" data-i18n="download.total_sr">Total: zero, forever</p>
+                    </div>
+
+                    <div class="rc__fine">
+                      <p data-i18n="download.need">The .deb brings pass and GnuPG along. With the AppImage, if they're missing, passGUI shows the exact command to install them.</p>
+                      <p data-i18n="download.pass_note">Already use pass? It opens your passwords as they are.</p>
+                      <p data-i18n="download.lang_note">The app is in English for now.</p>
+                      <details class="rc__howto">
+                        <summary><span data-i18n="download.howto">How to install</span><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#i-chevron-right"/></svg></summary>
+                        <p class="rc__howto-body" data-i18n-html="download.howto_body_html"><strong>.deb:</strong> open it with your software installer, or run <code>sudo apt install ./passgui_0.2.0_amd64.deb</code>.<br><strong>AppImage:</strong> allow it to run as a program (or <code>chmod +x passGUI-0.2.0-x86_64.AppImage</code>), then open it.<br><strong>Mac:</strong> follow the steps on GitHub. You'll need Homebrew, Rust and a few Terminal commands.</p>
+                      </details>
+                      <p class="rc__meta">
+                        <span class="rc__mi" data-i18n="download.meta_version">Version 0.2.0</span>
+                        <span class="rc__mi"><a href="https://github.com/gustavoilhamorais/passGUI/releases/download/v0.2.0/SHA256SUMS" data-href="SHA256_URL" rel="noopener" aria-label="SHA256SUMS, to check your download" data-i18n-attr="aria-label:download.meta_sums_label" data-i18n="download.meta_sums">SHA256SUMS</a></span>
+                        <span class="rc__mi"><a href="https://github.com/gustavoilhamorais/passGUI/releases/latest" data-href="RELEASES_URL" rel="noopener" data-i18n="download.meta_all">All releases</a></span>
+                        <span class="rc__mi"><a href="https://github.com/gustavoilhamorais/passGUI#building-from-source" data-href="SOURCE_BUILD_URL" rel="noopener" data-i18n="download.meta_source">Build from source</a></span>
+                      </p>
+                    </div>
+
+                    <p class="rc__thanks" data-i18n="download.thanks">No account created. No card charged. No cookies set. Thanks for stopping by.</p>
+                    <div class="rc__code" aria-hidden="true">
+                      <svg class="rc__bars" viewBox="0 0 200 40" preserveAspectRatio="none" focusable="false">
+                      <path d="M4 0h1v40h-1zM7.5 0h2v40h-2zM10.5 0h1v40h-1zM14 0h2v40h-2zM17.5 0h1v40h-1zM19.5 0h3v40h-3zM24.5 0h1v40h-1zM26.5 0h2v40h-2zM31 0h2v40h-2zM35.5 0h1.5v40h-1.5zM38.5 0h1.5v40h-1.5zM41 0h1v40h-1zM43.5 0h1.5v40h-1.5zM47 0h2v40h-2zM50.5 0h3v40h-3zM56 0h1v40h-1zM59.5 0h2v40h-2zM62.5 0h2v40h-2zM65.5 0h2v40h-2zM69.5 0h3v40h-3zM75 0h1v40h-1zM77 0h1v40h-1zM122 0h2v40h-2zM126.5 0h1v40h-1zM129 0h1v40h-1zM131 0h2v40h-2zM134 0h3v40h-3zM139 0h1v40h-1zM141.5 0h2v40h-2zM145.5 0h2v40h-2zM149 0h1v40h-1zM152.5 0h1v40h-1zM156 0h1v40h-1zM158 0h2v40h-2zM161.5 0h1v40h-1zM164.5 0h2v40h-2zM168 0h2v40h-2zM171 0h1v40h-1zM174 0h1.5v40h-1.5zM177.5 0h1.5v40h-1.5zM180 0h1v40h-1zM182 0h1v40h-1zM184.5 0h3v40h-3zM189 0h2v40h-2zM193.5 0h1.5v40h-1.5z"/>
+                    </svg>
+                      <svg class="rc__barkey" viewBox="0 0 320 320" focusable="false"><use href="#pkey" width="320" height="320"/></svg>
+                    </div>
+                  </div>
+                </div>
+                <div class="rc__stubwrap">
+                  <div class="rc__stub">
+                    <p class="rc__stubtext" data-i18n="download.stub">passGUI v0.2.0 · public domain · keep this stub</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="dl__pip" aria-hidden="true">
+              <div class="dl__pipmove"><div class="dl__pipbox"></div><span class="dl__bubble"></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="download__floor" aria-hidden="true" data-shader-cover></div>
+      </div>
+      <div class="scene__exit" aria-hidden="true"></div>
+    </div>
+    <div class="scene__runway" aria-hidden="true"></div>
+  </section>
+</main>
+
+<noscript><p class="noscript-note">Animations are off without JavaScript. Everything else works.</p></noscript>
+<footer class="site-footer">
+  <div class="footer__inner">
+    <div class="footer__stack">
+      <div class="footer__mark">
+        <svg class="brand-tile" aria-hidden="true" focusable="false"><use href="#brand-mark"/></svg>
+        <div class="footer__pip" data-footer-pip aria-hidden="true"></div>
+      </div>
+      <p class="wordmark footer__wordmark">pass<span>GUI</span></p>
+      <p class="overline footer__tagline" data-i18n="footer.tagline">Your passwords, your files</p>
+    </div>
+    <nav class="footer__nav" aria-label="Footer" data-i18n-attr="aria-label:footer.nav_label">
+      <div class="footer__col">
+        <h2 class="footer__h" data-i18n="footer.col_project">Project</h2>
+        <ul>
+          <li><a href="https://github.com/gustavoilhamorais/passGUI" data-href="REPO_URL" rel="noopener" data-i18n="footer.github">GitHub</a></li>
+          <li><a href="https://github.com/gustavoilhamorais/passGUI/releases/latest" data-href="RELEASES_URL" rel="noopener" data-i18n="footer.releases">Releases</a></li>
+          <li><a href="https://github.com/gustavoilhamorais/passGUI/issues/new" data-href="ISSUES_URL" rel="noopener" data-i18n="footer.bug">Report a bug</a></li>
+          <li><a href="https://github.com/gustavoilhamorais/passGUI/blob/main/LICENSE" data-href="LICENSE_URL" rel="noopener" data-i18n="footer.license">License</a></li>
+          <li><a href="assets/LICENSES.md" data-i18n="footer.licenses">Third-party licenses</a></li>
+        </ul>
+      </div>
+      <div class="footer__col">
+        <h2 class="footer__h" data-i18n="footer.col_follow">Follow</h2>
+        <ul>
+          <li><a href="https://x.com/ilhamorais" data-href="X_URL" rel="noopener"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg><span data-i18n="footer.x">@ilhamorais on X</span></a></li>
+        </ul>
+      </div>
+      <div class="footer__col">
+        <h2 class="footer__h" data-i18n="footer.col_support">Help out</h2>
+        <ul>
+          <li><a href="https://github.com/gustavoilhamorais/passGUI" data-href="SUPPORT_URL" rel="noopener" data-support-label data-i18n="footer.support_star">Star on GitHub</a></li>
+          <li><a href="https://dpwai.com.br" data-href="DPWAI_URL" rel="noopener" data-i18n="footer.dpwai">DPWAI</a></li>
+        </ul>
+      </div>
+    </nav>
+    <div class="footer__bottom">
+      <div class="footer__lines">
+        <p data-i18n="footer.notrackers">This page has no trackers, no cookies, and makes no requests to other sites.</p>
+        <p data-i18n="footer.license_line">Released into the public domain (The Unlicense).</p>
+        <p data-i18n="footer.made">Made in the open. Free for everyone.</p>
+      </div>
+      <div class="footer__end">
+        <a href="#top"><svg class="ico ico--sm ico--up" aria-hidden="true" focusable="false"><use href="#i-arrow-down"/></svg><span data-i18n="core.back_top">Back to top</span></a>
+        <div class="lang-toggle" role="group" aria-label="Language" data-i18n-attr="aria-label:core.lang_group">
+          <button type="button" data-lang-set="en" lang="en" aria-label="EN, English" aria-pressed="true">EN</button>
+          <button type="button" data-lang-set="pt" lang="pt-BR" aria-label="PT, Português (Brasil)" aria-pressed="false">PT</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<div class="toasts" role="status" aria-live="polite" aria-label="Notifications" data-i18n-attr="aria-label:core.toasts" data-toasts></div>
+</body>
+</html>

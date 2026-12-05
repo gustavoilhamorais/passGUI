@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en" class="js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<title>passGUI · shader lab</title>
+<link rel="icon" href="data:,">
+<!--
+  Shader lab (QA only, not linked). Standalone: a fake scenes provider drives js/shader.js.
+  URL controls:
+    ?moodA=warm|ink|gallery|brass|night|paper  &moodB=…  &mix=0..1  &shape=noise|flood|slot  &origin=0.3,0.7[,y]
+    &focus=x,y,r   (fractions: x,y of the viewport, r of its height; e.g. 0.72,0.42,0.32)
+    &pulse=1       (fire the ring pulse every 2.4 s)  &pulse=0.35 (freeze the ring at that progress)
+    &time=12.5     (freeze shader time)  &pointer=0.6,0.5 (fix the light, uv, y up)
+    &shaderdebug=1 (luminance heatmap)  &gl=0 (CSS underlay)  &shaderscale=0.5  &shaderstill=1
+    &paused=1  &reduced=1  &text=0 (hide sample text)  &ui=0 (hide this panel)
+    &page=1        (a mock page of 11 scenes with a tiny scroll engine: tests the timeline end to end)
+-->
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), c = document.documentElement.classList;
+  if (q.get('gl') === '0') { c.add('no-gl'); document.documentElement.setAttribute('data-force-no-gl', ''); }
+  if (q.get('reduced') === '1') c.add('reduced');
+  if (q.get('paused') === '1') c.add('paused');
+  if (q.get('page') === '1') c.add('lab-page');
+  if (q.get('ui') === '0') c.add('lab-noui');
+  if (q.get('text') === '0') c.add('lab-notext');
+})();
+</script>
+<link rel="stylesheet" href="../css/bg.css">
+<style>
+  :root { color-scheme: dark; --on-ink: oklch(0.955 0.006 264); --on-ink-2: oklch(0.80 0.012 264); --muted: oklch(0.63 0.014 264);
+    --brass: oklch(0.81 0.135 78); --on-brass: oklch(0.21 0.025 70); --on-plate-2: oklch(0.33 0.05 70); --paper: oklch(0.988 0.002 264); --on-paper: oklch(0.215 0.02 264); }
+  html, body { margin: 0; }
+  body { font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--on-ink); background: oklch(0.148 0.012 264); }
+  .sample { position: relative; min-height: 100svh; box-sizing: border-box; padding: 18vh 6vw 6vh; max-width: 56rem; }
+  .sample .ov { font: 600 12px/1.4 system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .sample h1 { font: 600 clamp(2.5rem, 1.55rem + 4.4vw, 5.5rem)/1.02 Georgia, serif; letter-spacing: -.02em; margin: .3em 0 .35em; max-width: 12ch; }
+  .sample p { font-size: clamp(1.125rem, 1rem + .45vw, 1.35rem); line-height: 1.5; color: var(--on-ink-2); max-width: 34ch; margin: 0 0 1.4em; }
+  .sample .cap { font-size: 13px; color: var(--muted); }
+  .sample .btn { display: inline-flex; align-items: center; height: 56px; padding: 0 24px; border-radius: 12px; background: var(--brass); color: var(--on-brass); font-weight: 600; }
+  html[data-lab-mood="brass"] .sample { color: var(--on-brass); }
+  html[data-lab-mood="brass"] .sample p, html[data-lab-mood="brass"] .sample .ov, html[data-lab-mood="brass"] .sample .cap { color: var(--on-plate-2); }
+  html[data-lab-mood="brass"] .sample .btn { background: oklch(0.175 0.012 264); color: oklch(0.83 0.13 79); }
+  html[data-lab-mood="paper"] .sample { color: var(--on-paper); background: var(--paper); }
+  .lab-notext .sample > * { visibility: hidden; }
+  .lab-page .sample { display: none; }
+
+  .panel { position: fixed; right: 12px; top: 12px; z-index: 50; width: 268px; max-height: calc(100vh - 24px); overflow: auto; box-sizing: border-box;
+    padding: 12px 14px; border-radius: 14px; background: oklch(0.175 0.012 264 / .92); border: 1px solid oklch(0.285 0.015 264);
+    font: 13px/1.4 system-ui, sans-serif; color: var(--on-ink); backdrop-filter: blur(8px); }
+  .lab-noui .panel { display: none; }
+  .panel h2 { font-size: 13px; margin: 0 0 8px; letter-spacing: .02em; }
+  .panel label { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 6px; margin: 5px 0; }
+  .panel label.chk { display: flex; gap: 8px; }
+  .panel select, .panel input[type=text], .panel input[type=number] { font: inherit; color: inherit; background: oklch(0.135 0.011 264); border: 1px solid oklch(0.285 0.015 264); border-radius: 6px; padding: 3px 6px; min-width: 0; }
+  .panel input[type=range] { accent-color: var(--brass); min-width: 0; }
+  .panel button { font: inherit; font-weight: 600; color: var(--on-brass); background: var(--brass); border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  .panel .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .panel a { color: oklch(0.83 0.13 79); }
+  .panel output, .panel pre { font: 11px/1.45 ui-monospace, monospace; color: var(--on-ink-2); white-space: pre-wrap; margin: 8px 0 0; }
+  :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+  /* ?page=1: the real scene shell (§4.2–4.3) with simple stand-in exits. */
+  .scene { position: relative; }
+  .scene__body { position: sticky; top: min(0px, calc(100svh - var(--body-h, 100svh))); }
+  .scene__cut { position: relative; isolation: isolate; min-height: 100svh; }
+  .scene__bg { position: absolute; inset: 0; z-index: -1; }
+  .scene__content { box-sizing: border-box; min-height: 100svh; padding: 22vh 8vw; }
+  .scene__content h2 { font: 600 clamp(2rem, 1.3rem + 2.8vw, 3.5rem)/1.06 Georgia, serif; margin: 0 0 .4em; }
+  .scene__content p { max-width: 36ch; color: inherit; opacity: .8; }
+  .scene__exit { position: absolute; left: 0; right: 0; bottom: 0; height: 100svh; z-index: 30; pointer-events: none; overflow: clip; visibility: hidden; }
+  .scene[data-phase="exit"] .scene__exit, .scene[data-phase="post"] .scene__exit { visibility: visible; }
+  .scene[data-mood="paper"] { color: var(--on-paper); }
+  .scene[data-mood="brass"] { color: var(--on-brass); }
+  .scene[data-cover] .scene__exit::before { content: ""; position: absolute; inset: 0; background: var(--paper);
+    clip-path: circle(calc(var(--exit, 0) * 130vmax) at 70% 40%); }
+  .scene[data-cut] .scene__cut { clip-path: inset(0 0 calc(var(--exit, 0) * 100%) 0); }
+  .scene[data-fade] .scene__content { opacity: calc(1 - var(--exit, 0) * 1.6); }
+  html.reduced .scene__runway, html.reduced .scene__exit { display: none; }
+  html.reduced .scene__body { position: relative; top: auto; }
+</style>
+</head>
+<body>
+<div id="bg" aria-hidden="true"><canvas id="bg-canvas"></canvas></div>
+
+<main id="main">
+  <section class="sample" aria-label="Sample text over the shader">
+    <div class="ov">Free · For everyone · No trackers</div>
+    <h1>Your passwords, safe at home.</h1>
+    <p>A free app that keeps every password on your own computer, locked with a key only you hold. No account. No subscription. Nothing to cancel.</p>
+    <span class="btn">Download for Linux</span>
+    <p class="cap">Free · .deb for Debian, Ubuntu, Pop!_OS · no e-mail, no card.</p>
+  </section>
+  <div id="page"></div>
+</main>
+
+<form class="panel" id="panel" aria-label="Shader controls" onsubmit="return false">
+  <h2>Shader lab</h2>
+  <label>mood A <select name="moodA"></select></label>
+  <label>mood B <select name="moodB"></select></label>
+  <label>mix <input type="range" name="mix" min="0" max="1" step="0.01" value="0"></label>
+  <label>shape <select name="shape"><option>noise</option><option>flood</option><option>slot</option></select></label>
+  <label>origin <input type="text" name="origin" value="0.3,0.7,0"></label>
+  <label>focus <input type="text" name="focus" placeholder="x,y,r e.g. .72,.42,.32"></label>
+  <label>time <input type="text" name="time" placeholder="live"></label>
+  <label class="chk"><input type="checkbox" name="heat"> luminance heatmap</label>
+  <label class="chk"><input type="checkbox" name="paused"> paused</label>
+  <div class="row">
+    <button type="button" id="pulse">Pulse</button>
+    <button type="button" id="copy">Copy URL</button>
+  </div>
+  <div class="row">
+    <a id="lnk-gl" href="?gl=0">gl=0</a> · <a id="lnk-page" href="?page=1">mock page</a> · <a id="lnk-still" href="?shaderstill=1">still</a> · <a href="?reduced=1">reduced</a>
+  </div>
+  <output id="stats" aria-live="off"></output>
+</form>
+
+<script type="module">
+import { init } from '../js/shader.js';
+
+const q = new URLSearchParams(location.search);
+const html = document.documentElement;
+const MOODS = ['warm', 'ink', 'gallery', 'brass', 'night', 'paper'];
+const IDX = ['warm', 'ink', 'gallery', 'brass', 'night'];
+const pick = (v, d) => { if (v == null || v === '') return d; if (/^\d$/.test(v)) return IDX[+v] || d; return MOODS.includes(v) ? v : d; };
+const nums = v => String(v || '').split(',').map(Number).filter(n => !isNaN(n));
+const SHAPES = ['noise', 'flood', 'slot'];
+
+/* ---------- fake motion (core's motion.js API) ---------- */
+const mListeners = new Set();
+const motion = {
+  get reduced() { return html.classList.contains('reduced'); },
+  get paused() { return html.classList.contains('paused'); },
+  get still() { return this.reduced || this.paused; },
+  on(e, cb) { mListeners.add(cb); return () => mListeners.delete(cb); },
+  setPaused(v) { html.classList.toggle('paused', !!v); for (const cb of mListeners) cb({ reduced: this.reduced, paused: !!v }); },
+};
+
+/* ---------- fake scenes provider ---------- */
+const state = {
+  moodA: pick(q.get('moodA'), 'warm'), moodB: pick(q.get('moodB'), null), mix: Math.min(1, Math.max(0, +(q.get('mix') || 0))),
+  shape: SHAPES.includes(q.get('shape')) ? q.get('shape') : (SHAPES[+q.get('shape')] || 'noise'),
+  origin: q.get('origin') || '',
+};
+if (!state.moodB) state.moodB = state.moodA === 'paper' ? 'night' : state.moodA;
+if (!state.origin) state.origin = state.shape === 'slot' ? '0.3,0.7,0' : '0.3,0.7';
+const cListeners = new Set();
+const fakeA = document.createElement('section'), fakeB = document.createElement('section');
+function applyFake() {
+  fakeA.dataset.mood = state.moodA; fakeB.dataset.mood = state.moodB;
+  fakeA.dataset.shaderShape = state.shape; fakeA.dataset.shaderOrigin = state.origin;
+  fakeA.dataset.phase = state.mix >= 1 ? 'post' : state.mix > 0 ? 'exit' : 'hold';
+  fakeA.style.setProperty('--exit', state.mix.toFixed(4));
+  html.dataset.labMood = state.mix >= .5 ? state.moodB : state.moodA;
+  for (const cb of cListeners) cb({ index: 0, el: fakeA, mood: state.moodA });
+}
+let scenes = {
+  list: () => [
+    { el: fakeA, mood: state.moodA, shape: state.shape, origin: state.origin, top: 0, bottom: 1e7 },
+    { el: fakeB, mood: state.moodB, top: 1e7, bottom: 2e7 },
+  ],
+  current: () => ({ index: 0, el: fakeA, mood: state.moodA }),
+  on(e, cb) { if (e === 'current') cListeners.add(cb); return () => cListeners.delete(cb); },
+};
+
+/* ---------- ?page=1: mock page + minimal scene engine (spec §4.3 formulas) ---------- */
+if (q.get('page') === '1') scenes = mockPage();
+function mockPage() {
+  const S = [
+    ['hero', 'warm', 0, 90, 'cover'], ['why', 'paper', 60, 80, 'cut'], ['how', 'ink', 0, 80, 'cover'],
+    ['features', 'paper', 0, 70, 'cut'], ['look', 'gallery', 0, 80, 'fade', 'flood', '0.3,0.7'], ['catch', 'brass', 0, 80, 'cover'],
+    ['yours', 'paper', 0, 80, 'cut'], ['built-on', 'night', 0, 80, 'cover'], ['faq', 'paper', 0, 90, 'cut'],
+    ['support', 'brass', 0, 80, 'fade', 'slot', '0.3,0.7,0'], ['download', 'warm', 0, 60, 'fade'],
+  ];
+  const host = document.getElementById('page');
+  host.innerHTML = S.map(([id, mood, hold, exit, kind, shape, origin]) => `
+    <section id="${id}" class="scene" data-mood="${mood}" data-${kind} data-hold="${hold}" data-exitsvh="${exit}"
+      ${shape ? `data-shader-shape="${shape}" data-shader-origin="${origin}"` : ''}>
+      <div class="scene__body"><div class="scene__cut"><div class="scene__bg" aria-hidden="true"></div>
+        <div class="scene__content"><h2>${id}</h2><p>Mood <b>${mood}</b>. Exit: ${kind}${shape ? ' + shader ' + shape : ''}. Body text must stay readable on this background.</p></div>
+      </div><div class="scene__exit" aria-hidden="true"></div></div>
+      <div class="scene__runway" aria-hidden="true"></div>
+    </section>`).join('') + '<footer style="min-height:60vh;background:oklch(0.12 0.011 264);padding:10vh 8vw">footer (deep ink, CSS)</footer>';
+  const els = [...host.querySelectorAll('.scene')];
+  const listeners = new Set();
+  let V = innerHeight, cur = -1, geo = [];
+  const clamp = x => Math.min(1, Math.max(0, x));
+  function layout() {
+    V = innerHeight;
+    for (const el of els) {
+      const run = html.classList.contains('reduced') ? 0 : (+el.dataset.hold + +el.dataset.exitsvh) * V / 100;
+      el.querySelector('.scene__runway').style.height = run + 'px';
+    }
+    geo = els.map(el => { const r = el.getBoundingClientRect(); return { top: r.top + scrollY, bottom: r.bottom + scrollY, H: el.firstElementChild.offsetHeight }; });
+  }
+  function tick() {
+    const y = scrollY, red = html.classList.contains('reduced');
+    els.forEach((el, k) => {
+      const g = geo[k], yy = y - g.top, pin = Math.max(0, g.H - V), h = +el.dataset.hold * V / 100, e = +el.dataset.exitsvh * V / 100;
+      const ex = red ? 0 : e ? clamp((yy - pin - h) / e) : 0;
+      const ph = red ? 'post' : yy < pin ? 'pre' : yy < pin + h ? 'hold' : yy < pin + h + e ? 'exit' : 'post';
+      el.style.setProperty('--exit', ex.toFixed(4)); el.dataset.phase = ph;
+    });
+    const c = y + V / 2, i = Math.max(0, geo.findIndex(g => g.top <= c && g.bottom > c));
+    if (i !== cur) { cur = i; for (const cb of listeners) cb({ index: i, el: els[i], mood: els[i].dataset.mood }); }
+  }
+  layout(); tick();
+  addEventListener('scroll', () => requestAnimationFrame(tick), { passive: true });
+  addEventListener('resize', () => { layout(); tick(); });
+  return {
+    list: () => els.map((el, k) => ({ el, mood: el.dataset.mood, shape: el.dataset.shaderShape, origin: el.dataset.shaderOrigin, top: geo[k].top, bottom: geo[k].bottom })),
+    current: () => ({ index: cur, el: els[cur], mood: els[cur]?.dataset.mood }),
+    on(e, cb) { if (e === 'current') listeners.add(cb); return () => listeners.delete(cb); },
+  };
+}
+
+/* ---------- boot ---------- */
+applyFake();
+const shader = await init({ scenes, motion });
+window.shader = shader;   // for QA scripts: shader.stats(), shader.debug({...})
+
+const f = document.getElementById('panel');
+for (const name of ['moodA', 'moodB']) f[name].innerHTML = MOODS.map(m => `<option>${m}</option>`).join('');
+f.moodA.value = state.moodA; f.moodB.value = state.moodB; f.mix.value = state.mix; f.shape.value = state.shape; f.origin.value = state.origin;
+f.focus.value = q.get('focus') || ''; f.time.value = q.get('time') || '';
+f.heat.checked = q.get('shaderdebug') === '1'; f.paused.checked = motion.paused;
+
+function applyFocus() {
+  const v = nums(f.focus.value);
+  if (v.length >= 2) shader.setFocus(v[0] * innerWidth, v[1] * innerHeight, (v[2] ?? .32) * innerHeight);
+  else shader.setFocus(null);
+}
+function applyDebug() {
+  const t = f.time.value.trim(), p = nums(q.get('pointer')), pu = q.get('pulse');
+  shader.debug({
+    time: t === '' ? null : +t,
+    pointer: p.length === 2 ? p : null,
+    pulse: pu && pu !== '1' && !isNaN(+pu) ? +pu : null,
+    heat: f.heat.checked,
+  });
+}
+function syncUrl() {
+  const u = new URLSearchParams(location.search);
+  const set = (k, v) => (v === '' || v == null ? u.delete(k) : u.set(k, v));
+  if (q.get('page') !== '1') {
+    set('moodA', f.moodA.value); set('moodB', f.moodB.value); set('mix', f.mix.value === '0' ? '' : f.mix.value);
+    set('shape', f.shape.value === 'noise' ? '' : f.shape.value); set('origin', f.origin.value);
+  }
+  set('focus', f.focus.value.trim()); set('time', f.time.value.trim()); set('shaderdebug', f.heat.checked ? '1' : '');
+  set('paused', f.paused.checked ? '1' : '');
+  history.replaceState(null, '', '?' + u.toString());
+}
+f.addEventListener('input', e => {
+  const n = e.target.name;
+  if (['moodA', 'moodB', 'mix', 'shape', 'origin'].includes(n)) {
+    Object.assign(state, { moodA: f.moodA.value, moodB: f.moodB.value, mix: +f.mix.value, shape: f.shape.value, origin: f.origin.value });
+    applyFake();
+  }
+  if (n === 'focus') applyFocus();
+  if (n === 'paused') motion.setPaused(f.paused.checked);
+  if (['time', 'heat'].includes(n)) applyDebug();
+  syncUrl();
+});
+document.getElementById('pulse').onclick = () => shader.pulse();
+document.getElementById('copy').onclick = () => navigator.clipboard?.writeText(location.href);
+applyFocus(); applyDebug();
+await shader.ready;
+if (q.get('pulse') === '1') { shader.pulse(); setInterval(() => shader.pulse(), 2400); }
+html.dataset.labReady = '1';
+const out = document.getElementById('stats');
+setInterval(() => { const s = shader.stats(); out.textContent = JSON.stringify(s).replace(/,"/g, ',\n"'); }, 500);
+</script>
+</body>
+</html>

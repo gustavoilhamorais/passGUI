@@ -1,0 +1,200 @@
+/* why: "The Inscription" (spec §7.2). Pinned kinetic manifesto with a karaoke fill, then the
+   brass thread + ink tide exit. Everything here is a pure function of --hold / --exit (written by
+   scenes.js); the defaults (--hold 1, --exit 0) are the no-JS and reduced end state. */
+
+#why {
+  --why-fs: clamp(1.5rem, min(8.6vw, 4.4svh), 2.6rem);
+  --why-gut: clamp(34px, 10vw, 40px);   /* left gutter for the hanging icons */
+  --why-ico: clamp(24px, 7.4vw, 30px);
+}
+/* With JS (and motion), first paint matches the engine's first frame on a mid-runway reload: words
+   start unlit and light up, instead of flashing lit and dimming. The engine's inline values win. */
+html.js:not(.reduced) #why { --hold: 0; }
+@media (min-width: 768px) {
+  #why {
+    --why-fs: clamp(2rem, min(1rem + 4.2vw, 6.9svh), 4.75rem);
+    --why-gut: clamp(72px, 7vw, 96px);
+    --why-ico: clamp(52px, 4.6vw, 64px);
+  }
+}
+
+/* ---- layout: exactly one viewport, footnote pinned near the bottom ------------------------- */
+#why .why {
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding-bottom: clamp(18px, 3.6svh, 40px);
+}
+#why .why__col {
+  width: min(1040px, 100% - 2 * var(--gutter));
+  margin-inline: auto;
+  padding-left: var(--why-gut);
+}
+#why .why__main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: clamp(8px, 2svh, 24px);
+}
+#why .why__over { margin-bottom: clamp(14px, 3.2svh, 34px); }
+
+#why .why__title { font: inherit; letter-spacing: normal; text-wrap: initial; }
+#why .why__lines {
+  position: relative;
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--why-fs);
+  line-height: 1.08;
+  letter-spacing: -0.012em;
+  color: var(--fg);
+  --n: 28.2;                    /* word slots incl. line beats; why.js rewrites it per language */
+}
+#why .why__line { position: relative; display: block; text-wrap: balance; }
+#why .why__line + .why__line { margin-top: .14em; }
+#why .why__l1 { --o: 0; --len: 5; }
+#why .why__l2 { --o: 5.8; --len: 4; }
+#why .why__l3 { --o: 10.6; --len: 4; }
+#why .why__l4 { --o: 15.4; --len: 5; }
+#why .why__l5 { --o: 21.2; --len: 7; }
+
+/* ---- karaoke fill (spec §7.2): --lit per word, from the global word index --i ----------------- */
+#why .w {
+  --i: calc(var(--o, 0) + var(--k, 0));
+  --lit: clamp(0, calc(var(--hold, 1) * 1.15 * var(--n) - var(--i)), 1);
+  opacity: calc(.32 + .68 * var(--lit));
+}
+#why .w:nth-child(2) { --k: 1; }
+#why .w:nth-child(3) { --k: 2; }
+#why .w:nth-child(4) { --k: 3; }
+#why .w:nth-child(5) { --k: 4; }
+#why .w:nth-child(6) { --k: 5; }
+#why .w:nth-child(7) { --k: 6; }
+#why .w:nth-child(8) { --k: 7; }
+#why .w:nth-child(9) { --k: 8; }
+#why .w:nth-child(10) { --k: 9; }
+#why .w:nth-child(11) { --k: 10; }
+#why .w:nth-child(12) { --k: 11; }
+#why .why__l5 .w { color: color-mix(in oklab, var(--accent-fg) calc(var(--lit) * 100%), var(--fg)); }   /* oklab: a straight brass→ink blend (oklch's short hue arc from 75° to 264° runs through magenta) */
+
+/* brass highlighter: sweeps in just behind its word */
+#why .hl {
+  --hl: clamp(0, calc((var(--hold, 1) * 1.15 * var(--n) - var(--i) - .3) * 1.4), 1);
+  padding-inline: .06em;
+  margin-inline: -.06em;
+  background: linear-gradient(transparent 60%, oklch(.81 .135 78 / .45) 60%) no-repeat 0 0 / calc(var(--hl) * 100%) 100%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+#why.is-peeled .hl.is-src { background: none; }   /* the thread takes over (exit) */
+
+/* ---- hanging icons: fountain, library, bench; they draw themselves as their line lights ------ */
+#why .why__ico {
+  --draw: clamp(0, calc((var(--hold, 1) * 1.15 * var(--n) - var(--o, 0) + .7) / (var(--len, 4) + .2)), 1);
+  --sub: clamp(0, calc(var(--draw) * 2 - 1), 1);
+  position: absolute;
+  left: calc(-1 * var(--why-gut));
+  top: calc(.54em - var(--why-ico) / 2);
+  width: var(--why-ico);
+  height: var(--why-ico);
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 12px;
+}
+#why .why__ico path { stroke-dasharray: 1 1; }
+#why .why__ico .i-ink { stroke: var(--fg-2); stroke-dashoffset: calc(1 - var(--draw)); opacity: min(1, calc(var(--draw) * 12)); }
+#why .why__ico .i-sub { stroke: var(--brass-paper); stroke-dashoffset: calc(1 - var(--sub)); opacity: min(1, calc(var(--sub) * 12)); }
+@media (min-width: 768px) { #why .why__ico { stroke-width: 8px; } }
+
+/* ---- Pip reads at the end of line 5, standing on its baseline -------------------------------- */
+#why .why__pip {
+  --pip: 84px;
+  display: inline-block;
+  width: var(--pip);
+  height: var(--pip);
+  margin: calc(var(--pip) * -.5) 0 calc(var(--pip) * -.2) .2em;   /* hangs, never grows the line box */
+  vertical-align: calc(var(--pip) * -.17);     /* feet on the descender line, clear of the row above */
+  line-height: 0;
+}
+#why .why__pip > svg { display: block; width: 100%; height: 100%; }
+#why .why__pip { opacity: calc(1 - clamp(0, calc(var(--exit, 0) / .07), 1)); }   /* steps off before the thread runs under him */
+@media (max-width: 767.98px) { #why .why__pip { --pip: 56px; } }
+@media (max-width: 479.98px) { #why .why__pip { display: none; } }
+
+/* ---- coda and footnote: fade in at the end of the hold --------------------------------------- */
+#why .why__coda {
+  max-width: 34em;
+  margin-top: clamp(18px, 4.4svh, 52px);
+  color: var(--fg-2);
+  text-wrap: balance;
+  transform: translateY(calc((1 - clamp(0, calc((var(--hold, 1) - .88) / .06), 1)) * 10px));
+}
+#why .why__coda-a { display: block; color: var(--fg); }
+#why .why__foot {
+  font-size: var(--fs-caption);
+  line-height: 1.45;
+  color: var(--fg-2);
+  max-width: none;
+  text-wrap: pretty;
+}
+#why .why__foot::before {
+  content: "";
+  display: block;
+  width: 28px;
+  height: 2px;
+  margin-bottom: 10px;
+  border-radius: 1px;
+  background: var(--brass-paper);
+}
+#why .why__foot a { color: var(--fg); white-space: nowrap; }
+#why .why__foot:focus-within { opacity: 1; }
+
+/* ---- content leaves on the exit, top to bottom, l5 last (thread is born from its highlight) -- */
+#why .why__over { opacity: calc(1 - clamp(0, calc(var(--exit, 0) / .12), 1)); }
+#why .why__l1 { opacity: calc(1 - clamp(0, calc((var(--exit, 0) - .00) / .15), 1)); }
+#why .why__l2 { opacity: calc(1 - clamp(0, calc((var(--exit, 0) - .03) / .15), 1)); }
+#why .why__l3 { opacity: calc(1 - clamp(0, calc((var(--exit, 0) - .06) / .15), 1)); }
+#why .why__l4 { opacity: calc(1 - clamp(0, calc((var(--exit, 0) - .09) / .15), 1)); }
+#why .why__l5 { opacity: calc(1 - clamp(0, calc((var(--exit, 0) - .14) / .19), 1)); }
+#why .why__coda { opacity: calc(clamp(0, calc((var(--hold, 1) - .88) / .06), 1) * (1 - clamp(0, calc(var(--exit, 0) / .1), 1))); }   /* gone before the thread can cross it */
+#why .why__foot { opacity: calc(clamp(0, calc((var(--hold, 1) - .95) / .05), 1) * (1 - clamp(0, calc(var(--exit, 0) / .12), 1))); }
+
+/* ---- PT first paint: the static English lines wait for why.js (max 4 s) ---------------------- */
+html.js[data-lang="pt"] #why:not([data-split="pt"]) .why__lines { visibility: hidden; animation: why-show 0s 4s forwards; }
+@keyframes why-show { to { visibility: visible; } }
+
+/* ---- exit overlay: brass thread + the paper's wet edge --------------------------------------- */
+#why .why__thread {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background:
+    linear-gradient(180deg, oklch(1 0 0 / .5), oklch(1 0 0 / 0) 48%, oklch(0.32 0.06 60 / .28)),
+    linear-gradient(90deg, #C98A2B, #E3A843 22%, #F5CB6E 50%, #E3A843 78%, #C98A2B);
+  box-shadow: 0 0 12px 1px oklch(0.81 0.135 78 / .5);
+  transform-origin: 50% 50%;
+  opacity: 0;
+}
+#why .why__seam {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+#why .why__seam-glow { stroke: var(--brass); stroke-width: 9px; stroke-opacity: .16; }
+#why .why__seam-line { stroke: var(--brass); stroke-width: 1.75px; }
+#why[data-phase="exit"] .scene__cut { will-change: clip-path; }
+#why[data-phase="exit"] .why__thread { will-change: transform, clip-path, opacity; }
+
+/* reduced motion: no pin, everything lit (the engine reports hold 1, exit 0), no overlays */
+html.reduced #why .why__thread, html.reduced #why .why__seam { display: none; }

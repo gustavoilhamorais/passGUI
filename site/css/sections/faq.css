@@ -1,0 +1,232 @@
+/* faq: "Ask the Librarian" (spec §7.9) + the vault-door exit (§8 faq → support). Owner: faq.
+   No JS: the <details> list. With JS: a chat window with Pip; the list is one toggle away.
+   The exit is CSS, a pure function of --exit (smoothstep-style easing done with calc), so it also
+   plays before faq.js runs. faq.js only adds Pip's poses, the hop, .is-sealed and the chat. */
+
+#faq{
+  /* exit timeline (t = --exit): doors close 0→.35, wheel turns .3→.55, seal at .5, doors part .55→1 */
+  --x: var(--exit, 0);
+  --kc: clamp(0, var(--x) / .35, 1);
+  --kcE: calc(var(--kc) * var(--kc) * var(--kc) * (var(--kc) * (var(--kc) * 6 - 15) + 10));
+  --ko: clamp(0, (var(--x) - .55) / .45, 1);
+  --koE: calc(var(--ko) * var(--ko) * var(--ko) * (var(--ko) * (var(--ko) * 6 - 15) + 10));
+  --kw: clamp(0, (var(--x) - .3) / .25, 1);
+  --kwY: calc(var(--kw) - 1);
+  --kwB: calc(1 + 2.4 * var(--kwY) * var(--kwY) * var(--kwY) + 1.4 * var(--kwY) * var(--kwY));   /* ease-out-back: the detent */
+  --seal: clamp(0, (var(--x) - .5) * 10000, 1);
+}
+
+/* ---- stage ------------------------------------------------------------------------------------ */
+/* the chat/list swap: no scroll anchoring for the moment faq.js keeps the toggle where it was */
+#faq.is-swapping{overflow-anchor:none}
+#faq .scene__content{display:flex;flex-direction:column;padding-bottom:clamp(20px, 4svh, 44px)}
+html.js #faq:not(.is-list) .scene__content{height:100svh;min-height:620px}
+#faq .faq__stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;
+  width:min(860px, 100% - 2 * var(--gutter));margin-inline:auto}
+
+#faq .faq__head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;
+  margin-bottom:clamp(18px, 3.2svh, 34px)}
+#faq .faq__title{--i:1}
+#faq .faq__sub{--i:2}
+#faq .faq__toggle{--i:3}
+#faq .faq__chat{--i:4}
+#faq .faq__lede{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 18px}
+#faq .faq__sub{font-size:var(--fs-lead);line-height:1.45;color:var(--fg-2)}
+#faq .faq__toggle{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:4px 12px;border-radius:var(--r-pill);
+  color:var(--accent-fg);font:500 15px/1.25 var(--font-sans);text-decoration:underline;text-decoration-thickness:1px;
+  text-underline-offset:.22em;transition:background-color var(--d-2) var(--ease-out),
+    opacity 400ms var(--ease-out) calc(var(--i) * 60ms),transform 400ms var(--ease-out) calc(var(--i) * 60ms)}
+/* (the reveal transition from base.css is restated above: this id rule would otherwise drop it) */
+#faq .faq__toggle:hover{background:color-mix(in oklch, var(--btn-bg) 16%, transparent);text-decoration-thickness:2px}
+#faq .faq__toggle-chat,#faq.is-list .faq__toggle-list{display:none}
+#faq.is-list .faq__toggle-chat{display:inline}
+
+html:not(.js) #faq .faq__chat,html:not(.js) #faq .faq__toggle,
+html.js #faq.is-list .faq__chat,html.js #faq:not(.is-list) .faq__list{display:none}
+
+/* ---- the chat window --------------------------------------------------------------------------- */
+#faq .faq__chat{position:relative;isolation:isolate;width:100%;flex:1;min-height:0;display:flex}
+/* two library index cards peeking out from under the window */
+#faq .faq__chat::before,#faq .faq__chat::after{content:"";position:absolute;z-index:-1;inset:0;border-radius:var(--r-xl);
+  background:var(--paper-card);border:1px solid var(--paper-line);box-shadow:0 8px 24px -14px oklch(0.25 0.03 264 / .35)}
+#faq .faq__chat::before{transform:translate(-10px, 9px) rotate(-1.8deg)}
+#faq .faq__chat::after{transform:translate(9px, 12px) rotate(1.3deg);background:var(--paper-2)}
+#faq .faq__win{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:clip;
+  background:var(--card);border:1px solid var(--card-line);border-radius:var(--r-xl);
+  box-shadow:var(--sh-paper),0 28px 60px -32px oklch(0.25 0.03 264 / .32)}
+
+#faq .faq__bar-top{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--card-line);
+  background:color-mix(in oklch, var(--paper-2) 70%, var(--card))}
+#faq .faq__ava,#faq .faq__mini{display:block;flex:none;border-radius:50%;overflow:hidden;background:var(--paper-3)}
+#faq .faq__ava{width:44px;height:44px;box-shadow:0 0 0 1.5px var(--brass-paper),0 0 0 4px var(--card),0 0 0 5px var(--card-line)}
+#faq .faq__ava svg,#faq .faq__mini svg{display:block;width:100%;height:100%}
+#faq .faq__who{display:flex;flex-direction:column;min-width:0}
+#faq .faq__name{font:650 16px/1.25 var(--font-sans);color:var(--fg)}
+#faq .faq__status{display:flex;align-items:center;gap:6px;font-size:var(--fs-caption);line-height:1.35;color:var(--fg-2)}
+#faq .faq__dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+#faq .faq__status-typing{display:none}
+#faq.is-typing .faq__status-on{display:none}
+#faq.is-typing .faq__status-typing{display:inline}
+#faq.is-typing .faq__dot{background:var(--accent-fg)}
+
+#faq .faq__thread{position:relative;flex:1;min-height:150px;overflow-y:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;gap:10px;padding:18px 18px 16px;scrollbar-width:thin;scrollbar-color:var(--paper-line) transparent;
+  -webkit-mask-image:linear-gradient(180deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+  mask-image:linear-gradient(180deg, transparent, #000 14px, #000 calc(100% - 14px), transparent)}
+#faq .faq__thread:focus-visible{outline-offset:-3px;border-radius:2px}
+#faq .faq__msg{display:flex;align-items:flex-end;gap:8px;max-width:min(88%, 560px);transform-origin:0 100%}
+#faq .faq__msg--you{align-self:flex-end;transform-origin:100% 100%}
+#faq .faq__mini{width:28px;height:28px;box-shadow:0 0 0 1px var(--card-line)}
+/* thread avatars are standalone drawings (chars.renderSVG) that characters.js doesn't track: no idle loops */
+#faq .faq__mini *{animation:none}
+#faq .faq__bubble{min-width:0;padding:10px 14px;border-radius:18px 18px 18px 4px;background:var(--paper-3);color:var(--fg);
+  font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+#faq .faq__msg--you .faq__bubble{background:var(--brass-soft);border-radius:18px 18px 4px 18px}
+#faq .faq__bubble a,#faq .faq__a a{color:var(--accent-fg);text-decoration-thickness:1px}
+#faq .faq__msg.is-new{animation:faq-pop var(--d-3) var(--ease-out) both}
+@keyframes faq-pop{from{opacity:0;transform:translateY(10px) scale(.94)}}
+/* typing: three password dots that bounce 6px in turn */
+#faq .faq__dots{display:inline-flex;gap:5px;padding:6px 2px;vertical-align:middle}
+#faq .faq__dots i{width:7px;height:7px;border-radius:50%;background:var(--fg-2);opacity:.55;animation:faq-dot 1.05s var(--ease-in-out) infinite}
+#faq .faq__dots i:nth-child(2){animation-delay:140ms}
+#faq .faq__dots i:nth-child(3){animation-delay:280ms}
+@keyframes faq-dot{0%,55%,100%{transform:none;opacity:.55}22%{transform:translateY(-6px);opacity:1}}
+html.reduced #faq .faq__msg.is-new,html.paused #faq .faq__msg.is-new{animation:none}
+
+/* the question tray */
+#faq .faq__tray{border-top:1px solid var(--card-line);padding:14px 16px 16px;background:color-mix(in oklch, var(--paper-2) 55%, var(--card))}
+#faq .faq__chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+#faq .faq__chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:var(--r-pill);
+  border:1px solid var(--line);background:var(--card);color:var(--fg);font:500 14px/1.2 var(--font-sans);text-align:left;
+  box-shadow:0 1px 0 oklch(1 0 0 / .8) inset,0 1px 2px oklch(0.25 0.03 264 / .06);
+  transition:border-color var(--d-2) var(--ease-out),background-color var(--d-2) var(--ease-out),color var(--d-2) var(--ease-out),transform var(--d-2) var(--ease-out),box-shadow var(--d-2) var(--ease-out)}
+#faq .faq__chip:hover{border-color:var(--accent-fg);transform:translateY(-1px);box-shadow:0 6px 14px -8px oklch(0.45 0.09 70 / .55)}
+#faq .faq__chip:active{transform:translateY(0)}
+#faq .faq__tick{display:none;width:16px;height:16px;margin-left:-3px;color:var(--accent-fg);stroke-width:2.25}
+#faq .faq__chip.is-asked{background:transparent;color:var(--fg-2);border-color:var(--card-line);box-shadow:none}
+#faq .faq__chip.is-asked .faq__tick{display:inline-block}
+#faq .faq__chip.is-on{border-color:var(--accent-fg);background:var(--brass-soft);color:var(--fg)}
+html.reduced #faq .faq__chip{transition:none}
+html.reduced #faq .faq__chip:hover{transform:none}
+
+/* ---- the list (no JS, and the "see all answers" view) ------------------------------------------ */
+#faq .faq__list{width:100%;padding:4px clamp(18px, 3vw, 30px);background:var(--card);border:1px solid var(--card-line);
+  border-radius:var(--r-xl);box-shadow:var(--sh-paper)}
+#faq .faq__item + .faq__item{border-top:1px solid var(--card-line)}
+#faq .faq__item summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 2px;cursor:pointer;
+  list-style:none;font:600 17px/1.35 var(--font-sans);color:var(--fg);border-radius:var(--r-xs)}
+#faq .faq__item summary::-webkit-details-marker{display:none}
+#faq .faq__item summary:hover{color:var(--accent-fg)}
+#faq .faq__chev{color:var(--accent-fg);transition:transform var(--d-2) var(--ease-out)}
+#faq .faq__item[open] .faq__chev{transform:rotate(90deg)}
+#faq .faq__a{padding:0 2px 20px;max-width:62ch;color:var(--fg-2);font-size:16px;line-height:1.6}
+html:not(.js) #faq .faq__list{margin-bottom:var(--section-pad)}
+
+/* ---- mobile: the chips become a swipeable 4-row rail right under the thread -------------------- */
+@media (max-width: 767.98px){
+  #faq .faq__head{gap:8px}
+  #faq .faq__lede{flex-direction:column;gap:2px}
+  #faq .faq__sub{font-size:var(--fs-body)}
+  #faq .faq__bar-top{padding:10px 14px}
+  #faq .faq__thread{padding:14px 12px 12px}
+  #faq .faq__bubble{font-size:15.5px;padding:9px 13px}
+  #faq .faq__msg{max-width:92%}
+  #faq .faq__tray{padding:12px 0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 36px), transparent);
+    mask-image:linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 36px), transparent)}
+  #faq .faq__tray::-webkit-scrollbar{display:none}
+  #faq .faq__chips{justify-content:flex-start;width:62rem;padding-inline:14px 36px}
+  #faq .faq__chat::before{transform:translate(-6px, 7px) rotate(-1.6deg)}
+  #faq .faq__chat::after{transform:translate(6px, 9px) rotate(1.2deg)}
+}
+
+/* ---- exit: vault doors (cut-away onto the brass shader) ----------------------------------------- */
+html:not(.reduced) #faq:is([data-phase="exit"], [data-phase="post"]) .scene__cut{clip-path:inset(0 calc(var(--seal) * 50%))}
+/* Sealed (exit >= .5): the cut is clipped to zero width, but stays focusable, so Shift+Tab from support still
+   reaches the chat; the site-wide focus guard (scenes.js) then scrolls back to the hold, where the doors are open. */
+
+#faq .scene__exit{--u:clamp(.85px, .14svh, 1.3px);--wy:44%;--gone:max(12vw, 160px)}
+/* behind the doors: only when no canvas/underlay paints the support mood (shader.js missing or not loaded yet) */
+#faq .faq__plate{position:absolute;inset:0;display:none}
+:is(html.no-shader, html:not(.gl):not(.no-gl)) #faq .faq__plate{display:block;opacity:var(--seal)}
+
+#faq .faq__door{position:absolute;top:0;bottom:0;width:50%;
+  background:var(--paper-2) url(../../assets/paper-grain.png) repeat;background-size:200px}
+#faq .faq__door--l{left:0;transform:translate3d(calc((var(--kcE) - 1) * (100% + var(--gone)) - var(--koE) * (100% + var(--gone))), 0, 0);
+  box-shadow:inset -3px 0 0 var(--ink-800),16px 0 34px -12px oklch(0.18 0.03 264 / .38)}
+#faq .faq__door--r{right:0;transform:translate3d(calc((1 - var(--kcE)) * (100% + var(--gone)) + var(--koE) * (100% + var(--gone))), 0, 0);
+  box-shadow:inset 3px 0 0 var(--ink-800),-16px 0 34px -12px oklch(0.18 0.03 264 / .38)}
+#faq[data-phase="exit"] .faq__door{will-change:transform}
+/* the raised panel: shading toward the seam + an engraved double hairline */
+#faq .faq__door::before{content:"";position:absolute;inset:0;pointer-events:none}
+#faq .faq__door--l::before{background:linear-gradient(90deg, transparent 55%, oklch(0.22 0.02 264 / .07))}
+#faq .faq__door--r::before{background:linear-gradient(270deg, transparent 55%, oklch(0.22 0.02 264 / .07))}
+#faq .faq__door::after{content:"";position:absolute;inset:clamp(14px, 3vw, 34px);border-radius:18px;pointer-events:none;
+  box-shadow:inset 0 0 0 1px var(--paper-line),inset 0 0 0 7px transparent,inset 0 0 0 8px var(--paper-line-subtle)}
+
+/* an engraved dial around the wheel, split down the seam: it breaks in two when the doors part */
+#faq .faq__seal{--R:calc(150 * var(--u));position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle at var(--sx) var(--wy), transparent calc(var(--R) - 1.5px), var(--paper-line) calc(var(--R) - 1px) var(--R), transparent calc(var(--R) + .5px)),
+    radial-gradient(circle at var(--sx) var(--wy), transparent calc(var(--R) + 17px), var(--paper-line-subtle) calc(var(--R) + 17.5px) calc(var(--R) + 18.5px), transparent calc(var(--R) + 19px))}
+#faq .faq__seal::before{content:"";position:absolute;inset:0;
+  background:repeating-conic-gradient(from -.35deg at var(--sx) var(--wy), var(--on-paper-faint) 0 .7deg, transparent .7deg 7.5deg);
+  -webkit-mask-image:radial-gradient(circle at var(--sx) var(--wy), transparent calc(var(--R) + 4px), #000 calc(var(--R) + 4.5px) calc(var(--R) + 12px), transparent calc(var(--R) + 12.5px));
+  mask-image:radial-gradient(circle at var(--sx) var(--wy), transparent calc(var(--R) + 4px), #000 calc(var(--R) + 4.5px) calc(var(--R) + 12px), transparent calc(var(--R) + 12.5px))}
+#faq .faq__door--l .faq__seal{--sx:100%}
+#faq .faq__door--r .faq__seal{--sx:0%}
+
+/* five brass rivets along each door's outer edge */
+#faq .faq__rivets{position:absolute;z-index:1;top:9%;bottom:9%;width:15px;display:flex;flex-direction:column;justify-content:space-between}
+#faq .faq__door--l .faq__rivets{left:clamp(30px, 5.4vw, 64px)}
+#faq .faq__door--r .faq__rivets{right:clamp(30px, 5.4vw, 64px)}
+#faq .faq__rivets i{width:15px;height:15px;border-radius:50%;border:2.5px solid var(--c-outline);
+  background:radial-gradient(circle at 35% 30%, var(--brass-hi), var(--brass-mid) 55%, var(--brass-lo));
+  box-shadow:0 2px 3px oklch(0.2 0.03 264 / .25)}
+
+/* the bolt: a brass rod in a bracket; it slides back while the wheel turns */
+#faq .faq__bolt{position:absolute;z-index:1;top:calc(var(--wy) - 10 * var(--u));height:calc(20 * var(--u))}
+#faq .faq__door--l .faq__bolt{left:clamp(64px, 12vw, 150px);right:0}
+#faq .faq__door--r .faq__bolt{right:clamp(64px, 12vw, 150px);left:0}
+#faq .faq__bolt::before{content:"";position:absolute;inset:0;border:3px solid var(--c-outline);border-radius:var(--r-pill);
+  background:linear-gradient(180deg, var(--brass-hi), var(--brass-mid) 50%, var(--brass-lo))}
+#faq .faq__door--l .faq__bolt::before{transform:translateX(calc(var(--kw) * -28 * var(--u)))}
+#faq .faq__door--r .faq__bolt::before{transform:translateX(calc(var(--kw) * 28 * var(--u)))}
+#faq .faq__bolt::after{content:"";position:absolute;top:calc(-8 * var(--u));bottom:calc(-8 * var(--u));width:calc(26 * var(--u));
+  border:3px solid var(--c-outline);border-radius:8px;background:var(--paper-2);box-shadow:0 3px 6px oklch(0.2 0.03 264 / .18)}
+#faq .faq__door--l .faq__bolt::after{left:20%}
+#faq .faq__door--r .faq__bolt::after{right:20%}
+
+/* the lock: wheel on the seam, Pip holding its rim, a little brass sill under his feet */
+#faq .faq__lock{position:absolute;z-index:2;right:0;top:calc(var(--wy) - 90 * var(--u));width:calc(200 * var(--u));height:calc(200 * var(--u));
+  transform:translateX(50%)}
+#faq .faq__wheel{position:absolute;left:calc(10 * var(--u));top:0;width:calc(180 * var(--u));height:calc(180 * var(--u));overflow:visible;
+  fill:none;stroke:var(--c-outline);stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 6px 8px oklch(0.2 0.03 264 / .22))}
+#faq .faq__ticks{stroke:var(--on-paper-2);stroke-width:4}
+#faq .faq__plate-c{fill:var(--paper-3);stroke-width:3}
+#faq .faq__groove{stroke:var(--on-paper-faint);stroke-width:1.5;stroke-dasharray:1.5 7}
+#faq .faq__spin{transform-box:fill-box;transform-origin:center;transform:rotate(calc(var(--kwB) * 180deg))}
+#faq .faq__spoke-o{stroke-width:12}
+#faq .faq__spoke-i{stroke:var(--brass-mid);stroke-width:5.5}
+#faq .faq__ring-o{stroke-width:18}
+#faq .faq__ring-i{stroke:var(--brass-mid);stroke-width:11.5}
+#faq .faq__ring-hl{stroke:var(--brass-hi);stroke-width:3.5}
+#faq .faq__knobs circle{fill:var(--brass-mid);stroke-width:3}
+#faq .faq__notch{fill:var(--c-outline);stroke:none}
+#faq .faq__hub{fill:url(#bm-brass);stroke-width:3}
+#faq .faq__keyhole{fill:var(--c-outline);stroke:none}
+#faq .faq__sill{position:absolute;left:calc(46 * var(--u));top:calc(186 * var(--u));width:calc(108 * var(--u));height:calc(12 * var(--u));
+  border:3px solid var(--c-outline);border-radius:var(--r-pill);background:linear-gradient(180deg, var(--brass-hi), var(--brass-lo))}
+#faq .faq__pip{position:absolute;left:calc(49 * var(--u));top:calc(90 * var(--u));width:calc(100 * var(--u));height:calc(100 * var(--u));
+  transform-origin:50% 94%;transform:rotate(calc(var(--kw) * (1 - var(--kw)) * -22deg))}
+#faq .faq__pip svg{display:block;width:100%;height:100%}
+
+@media (max-width: 767.98px){
+  #faq .scene__exit{--u:.8px;--wy:45%}
+  #faq .faq__door::after{inset:12px;border-radius:14px}
+  #faq .faq__rivets{width:11px}
+  #faq .faq__rivets i{width:11px;height:11px;border-width:2px}
+  #faq .faq__door--l .faq__rivets{left:24px}
+  #faq .faq__door--r .faq__rivets{right:24px}
+  #faq .faq__door--l .faq__bolt{left:44px}
+  #faq .faq__door--r .faq__bolt{right:44px}
+}

@@ -1,0 +1,152 @@
+/* yours: "Yours for good" (spec §7.7). An exploded diagram (your passwords are just files) driven by
+   --hold, a 3-state switch, and the "files become stars" exit: the envelopes shrink to brass dots in
+   .scene__exit while the paper of .scene__cut burns away around each one (radial holes intersected
+   with mask-composite), down to the night shader that built-on lands on. Owner: yours. */
+
+/* ---- layout ---------------------------------------------------------------------------------- */
+#yours .scene__content{min-height:100svh;display:grid;align-content:center;padding-bottom:clamp(28px,6svh,64px)}
+#yours .yours__grid{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"text" "stage" "ctl";gap:28px}
+#yours .yours__text{grid-area:text;display:grid;justify-items:start}
+#yours .overline{margin-bottom:16px}
+#yours h2{max-width:15ch;margin-bottom:20px}
+#yours .yours__lock{color:var(--accent-fg)}
+#yours .yours__sub{max-width:40ch;margin-bottom:24px}
+#yours .yours__text>:nth-child(2){--i:1}
+#yours .yours__text>:nth-child(3){--i:2}
+#yours .yours__text>:nth-child(4){--i:3}
+#yours .yours__note{display:flex;align-items:center;gap:12px;max-width:46ch;padding:10px 16px 10px 10px;border-radius:var(--r-md);
+  background:color-mix(in oklch,var(--card) 70%,transparent);box-shadow:inset 0 0 0 1px var(--card-line);
+  font-size:var(--fs-small);line-height:1.5;color:var(--fg-2)}
+#yours .yours__note-ico{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--brass-soft);color:var(--accent-fg)}
+#yours .yours__note strong{color:var(--fg);font-weight:600}
+@media (min-width:960px){
+  #yours .yours__grid{grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-areas:"text stage" "ctl stage";
+    column-gap:clamp(40px,5vw,80px);row-gap:32px;align-items:center}
+  #yours .yours__text{align-self:end}
+  #yours .yours__ctl{align-self:start}
+  #yours .yours__stage{justify-self:end;width:min(100%,calc((100svh - var(--land) - 76px) * 1.077))}
+}
+
+/* ---- the diagram plate ------------------------------------------------------------------------ */
+#yours .yours__stage{grid-area:stage;position:relative;width:100%;padding:clamp(10px,2.2vw,24px);border-radius:var(--r-xl);
+  background:radial-gradient(circle,color-mix(in oklch,var(--line) 85%,transparent) 1px,transparent 1.6px) 0 0/20px 20px,var(--card);
+  box-shadow:var(--sh-paper),inset 0 0 0 1px var(--card-line),inset 0 0 0 7px var(--card),inset 0 0 0 7.5px var(--card-line)}
+#yours .yours__fig{position:relative;aspect-ratio:560/520}
+#yours :is(.yours__art,.yours__sv){fill:none;stroke:var(--fg);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+#yours .yours__art{position:absolute;inset:0;width:100%;height:100%}
+#yours .yours__marks{stroke:var(--on-paper-faint);stroke-width:1.5}
+#yours .yours__table{stroke:var(--line);stroke-width:2}
+#yours .yours__ghost{stroke:var(--on-paper-faint);stroke-width:1.5;stroke-dasharray:3 5;transition:opacity var(--d-3) var(--ease-out)}
+#yours .yw-frame,#yours .yh-body,#yours .yh-chim,#yours .yl-frame,#yours .ye-body{fill:var(--card)}
+#yours .yw-bar{stroke-width:2.5}
+#yours .yw-dot{fill:var(--line);stroke:none}
+#yours .yours__line{stroke:var(--accent-fg);stroke-width:4.5;stroke-dasharray:.01 11;animation:yours-march .9s linear infinite}
+#yours .yours__line-reveal{fill:none;stroke:#fff;stroke-width:16;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .2s}
+#yours .yh-roof{stroke-width:3.5}
+#yours .yh-door,#yours .ye-lock{fill:var(--btn-bg)}
+#yours .yh-win{fill:var(--paper-3);stroke-width:2.5}
+#yours .yl-screen{fill:var(--paper-3);stroke:var(--line);stroke-width:1.5}
+#yours .yl-bar{stroke:var(--line);stroke-width:1.5}
+#yours .yl-word{stroke:var(--on-paper-faint);stroke-width:3.5}
+#yours .yl-base{fill:var(--paper-2)}
+#yours .yl-notch{stroke-width:2}
+#yours .yf-back{fill:var(--brass-lo)}
+#yours .yf-front{fill:var(--brass-mid)}
+#yours .yf-tab{stroke:color-mix(in oklch,var(--fg) 40%,transparent);stroke-width:2.5}
+#yours :is(.yl-screen,.yl-base,.yf-back,.yf-front,.yl-key){transition:fill var(--d-4) var(--ease-out),opacity var(--d-4) var(--ease-out)}
+#yours .ye-flap,#yours .ye-shackle,#yours .ye-lock{stroke-width:2.5}
+#yours .ye-hole{fill:var(--fg);stroke:none}
+#yours .ye-lbl{fill:var(--fg-2);stroke:none;font-family:var(--font-mono);font-weight:600;font-size:calc(11px / var(--k,1) / var(--ls,1));
+  text-anchor:middle;dominant-baseline:hanging}
+#yours .yours__tag{position:absolute;transform:translate(-50%,0);font:600 13px/1.2 var(--font-sans);color:var(--fg-2);text-align:center;
+  text-wrap:balance;pointer-events:none;transition:opacity var(--d-3) var(--ease-out)}
+#yours .yours__tag--folder{left:48.2%;top:82%;color:var(--fg);font-size:12px;white-space:nowrap}
+#yours .yours__tag--app{left:76.4%;top:9%;width:max-content;max-width:43%;transform:translate(-50%,-100%)}
+#yours .yours__tag--place{right:0;top:11.4%;width:max-content;max-width:26%;text-align:right;transform:translateY(-100%)}
+#yours .yours__pip{position:absolute;left:5%;bottom:calc(5.6% - 7px);width:96px;height:96px}
+#yours .yours__pip>svg{display:block;width:100%;height:100%}
+#yours .yours__bubble{position:absolute;left:3%;bottom:calc(5.6% + 92px);max-width:min(220px,48%);padding:9px 13px;border-radius:16px 16px 16px 4px;
+  background:var(--card);box-shadow:var(--sh-paper),inset 0 0 0 1.5px var(--fg);font:600 13px/1.3 var(--font-sans);color:var(--fg);
+  transform:translateY(8px) scale(.85);transform-origin:12px 100%;transition:opacity var(--d-3) var(--ease-out),transform var(--d-4) var(--ease-back)}
+
+/* ---- states: the window, the line and the house come and go with the switch ------------------- */
+#yours :is(.yours__win,.yours__copy,.yours__fly,.yours__tag--app,.yours__tag--place,.yours__bubble){opacity:0}
+#yours :is(.yours__win,.yours__house){transform-box:fill-box;transform-origin:50% 100%;transition:opacity var(--d-3) var(--ease-out),transform var(--d-4) var(--ease-out)}
+#yours .yours__win{transform:translateY(10px) scale(.96)}
+#yours .yours__house{transform:translateY(-8px)}
+#yours .yours__copy,#yours .yours__fly{transition:opacity var(--d-3) var(--ease-out)}
+#yours .yours__laptop,#yours .yours__folder--front{transition:opacity var(--d-4) var(--ease-out)}
+#yours.is-leave :is(.yours__win,.yours__tag--app),#yours.is-copy :is(.yours__copy,.yours__tag--place){opacity:1}
+#yours.is-leave .yours__win,#yours.is-copy .yours__house{transform:none}
+#yours.is-copy .yours__fly{opacity:1;transition-delay:.45s}
+#yours.is-copy .yours__line-reveal{stroke-dashoffset:0;transition:stroke-dashoffset .7s var(--ease-in-out) .05s}
+#yours.is-leave .yours__bubble{opacity:1;transform:none;transition-delay:.3s}
+#yours.is-leave :is(.yours__laptop,.yours__folder--front,.yours__tag--folder){opacity:.45}
+#yours.is-leave :is(.yl-screen,.yl-base,.yf-back,.yf-front){fill:var(--card)}
+#yours.is-leave .yl-key,#yours.is-leave .yours__ghosts{opacity:0}
+@keyframes yours-march{to{stroke-dashoffset:-11.01}}
+
+/* ---- the switch (a real radiogroup) and its captions ----------------------------------------- */
+#yours .yours__ctl{grid-area:ctl;display:grid;gap:18px;max-width:520px}
+#yours .yours__switch{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;
+  border-radius:var(--r-md);background:color-mix(in oklch,var(--card) 55%,var(--paper-3));box-shadow:inset 0 0 0 1px var(--line)}
+#yours .yours__thumb{position:absolute;z-index:-1;left:4px;top:4px;bottom:4px;width:calc((100% - 8px) / 3);border-radius:10px;
+  background:var(--btn-bg);box-shadow:inset 0 1px 0 oklch(1 0 0 / .45),0 6px 14px oklch(0.55 0.12 62 / .25);
+  transition:transform var(--d-5) var(--ease-spring)}
+#yours .yours__switch[data-on="leave"] .yours__thumb{transform:translateX(100%)}
+#yours .yours__switch[data-on="copy"] .yours__thumb{transform:translateX(200%)}
+#yours .yours__opt{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:6px 10px;border-radius:10px;
+  font:600 15px/1.2 var(--font-sans);color:var(--fg-2);text-align:center;text-wrap:balance;transition:color var(--d-2) var(--ease-out)}
+#yours .yours__opt:hover{color:var(--fg)}
+#yours .yours__opt[aria-checked="true"]{color:var(--btn-fg)}
+#yours .yours__opt:focus-visible{outline-offset:1px}
+#yours .yours__caps{display:grid}
+#yours .yours__cap{max-width:44ch;color:var(--fg-2)}
+#yours .yours__cap-k{display:block;color:var(--fg)}
+html.js #yours .yours__cap{grid-area:1/1;opacity:0;visibility:hidden;transform:translateY(4px);
+  transition:opacity var(--d-3) var(--ease-out),transform var(--d-3) var(--ease-out),visibility 0s linear var(--d-3)}
+html.js #yours .yours__cap.is-on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+html.js #yours .yours__cap-k{display:none}
+html:not(.js) #yours .yours__switch{display:none}
+html:not(.js) #yours .yours__caps{gap:12px}
+@media (max-width:539.98px){#yours .yours__opt{font-size:14px;padding:6px 4px}}
+@media (max-width:767.98px){
+  #yours .yours__pip{left:1.5%;bottom:calc(5.6% - 5px);width:72px;height:72px}
+  #yours .yours__bubble{bottom:calc(5.6% + 68px);font-size:12px;padding:7px 11px}
+  #yours .yours__tag{font-size:11px}
+  #yours .yours__cap{font-size:var(--fs-small)}
+  html.js #yours :is(.yours__env,.yours__ghost,.yours__star):nth-child(n+7){display:none}
+}
+
+/* ---- exit: files become stars ---------------------------------------------------------------- */
+html.js #yours :is(.yours__text,.yours__fig,.yours__ctl){opacity:calc(1 - clamp(0,var(--exit,0) / .4,1))}
+/* the plate lingers a little, so the burn has something to eat through */
+html.js #yours .yours__stage{opacity:calc(1 - clamp(0,(var(--exit,0) - .1) / .6,1))}
+#yours.is-burn :is(.yours__envs,.yours__fly){visibility:hidden}
+#yours.is-burn .scene__cut{
+  --u:clamp(0,(var(--exit,0) - .2) / .8,1);
+  --hr:calc(var(--u) * var(--u) * var(--u) * var(--rmax,1400px));
+  -webkit-mask-image:var(--holes);mask-image:var(--holes);-webkit-mask-composite:source-in;mask-composite:intersect}
+/* the burning edge: one ring per hole (yours.js builds --embers); the cut's mask trims it to the paper side */
+#yours .yours__ember{position:absolute;inset:0;z-index:2;pointer-events:none;display:none;
+  --e1:oklch(0.95 0.07 88);--e2:oklch(0.80 0.145 74);--e3:oklch(0.56 0.13 50 / .6);--e4:oklch(0.42 0.07 50 / .16)}
+#yours.is-burn .yours__ember{display:block;opacity:clamp(0,(var(--exit,0) - .08) / .14,1);background-image:var(--embers)}
+/* no mask-composite: the paper simply fades out over t .2 → 1 */
+#yours.no-holes.is-burn .scene__cut{-webkit-mask-image:none;mask-image:none;opacity:calc(1 - var(--u))}
+#yours.no-holes .yours__ember{display:none}
+#yours .yours__sky{position:absolute;inset:0}
+#yours .yours__star{position:absolute;left:0;top:0;visibility:hidden;transform:translate(var(--x,0),var(--y,0));
+  --a:clamp(0,(var(--exit,0) - var(--d,0)) / .5,1)}
+#yours.is-burn .yours__star{visibility:visible}
+#yours .yours__sv{position:absolute;left:calc(var(--w,80px) * -.5);top:calc(var(--w,80px) * -.45);width:var(--w,80px);height:calc(var(--w,80px) * .9);
+  transform:rotate(var(--r,0deg)) scale(calc(1 - .92 * var(--a) * var(--a) * (3 - 2 * var(--a))));opacity:calc(1 - clamp(0,(var(--a) - .5) / .3,1))}
+#yours .yours__dot{position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;
+  background:radial-gradient(circle,#FFF8E6 0 25%,var(--brass-hi) 48%,var(--brass) 80%);
+  box-shadow:0 0 0 2px oklch(0.81 0.135 78 / .22),0 0 16px 5px oklch(0.81 0.135 78 / .5);
+  opacity:calc(clamp(0,(var(--a) - .35) / .35,1) * (1 - clamp(0,(var(--exit,0) - .9) / .1,1)));
+  transform:scale(calc(.55 + .75 * clamp(0,(var(--exit,0) - .22) / .3,1) - .35 * clamp(0,(var(--exit,0) - .55) / .35,1)))}
+#yours[data-phase="exit"] .yours__sv{will-change:transform,opacity}
+
+/* ---- reduced motion: instant switch (150 ms crossfades), no exit ------------------------------ */
+html.reduced #yours :is(*,*::before,*::after){transition-duration:.15s !important;transition-delay:0s !important}
+html.reduced #yours .yours__ember{display:none}

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>passGUI · cast sheet (dev)</title>
+<link rel="icon" href="../assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/base.css">
+<link rel="stylesheet" href="../css/characters.css">
+<style>
+/* Dev-only fallbacks: the §2.2 tokens this sheet needs, in case base.css isn't there yet. */
+:root{
+  --ink-800: oklch(0.175 0.012 264); --ink-750: oklch(0.207 0.013 264); --ink-line: oklch(0.285 0.015 264);
+  --on-ink: oklch(0.955 0.006 264); --on-ink-2: oklch(0.80 0.012 264); --on-ink-muted: oklch(0.63 0.014 264);
+  --paper: oklch(0.988 0.002 264); --paper-card: oklch(1 0 0); --paper-line: oklch(0.875 0.008 264);
+  --on-paper: oklch(0.215 0.02 264); --on-paper-2: oklch(0.40 0.02 264); --on-paper-muted: oklch(0.54 0.016 264);
+  --brass: oklch(0.81 0.135 78); --brass-fg-ink: oklch(0.83 0.13 79); --brass-fg-paper: oklch(0.53 0.12 62);
+  --on-brass: oklch(0.21 0.025 70); --brass-plate: oklch(0.78 0.13 76); --on-plate-2: oklch(0.33 0.05 70); --on-plate-muted: oklch(0.40 0.06 68);
+  --brass-hi: #FFE3A3; --brass-mid: #F0BC58; --brass-lo: #C98A2B;
+  --ok-ink: oklch(0.80 0.14 160); --ok-paper: oklch(0.54 0.13 158); --warn-ink: oklch(0.78 0.15 55); --warn-paper: oklch(0.60 0.16 50);
+  --c-outline: oklch(0.17 0.015 264); --c-face: oklch(0.97 0.025 85); --c-eye: oklch(0.18 0.02 264); --c-blush: oklch(0.78 0.11 40 / 0.55);
+  --c-steel: oklch(0.72 0.012 264); --c-steel-dark: oklch(0.60 0.014 264); --c-cream: oklch(0.95 0.02 85);
+  --c-fish-hi: oklch(0.82 0.14 72); --c-fish-lo: oklch(0.70 0.16 52); --c-water: oklch(0.86 0.05 220 / 0.45);
+  --c-water-line: oklch(0.70 0.06 220); --c-iris: oklch(0.72 0.10 165);
+  --font-sans: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Fraunces", "Fraunces Fallback", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1);
+}
+[data-mood="paper"]{--bg:var(--paper);--fg:var(--on-paper);--fg-2:var(--on-paper-2);--muted:var(--on-paper-muted);--accent-fg:var(--brass-fg-paper);--ok:var(--ok-paper);--warn:var(--warn-paper)}
+[data-mood="ink"]{--bg:var(--ink-800);--fg:var(--on-ink);--fg-2:var(--on-ink-2);--muted:var(--on-ink-muted);--accent-fg:var(--brass-fg-ink);--ok:var(--ok-ink);--warn:var(--warn-ink)}
+[data-mood="brass"]{--bg:var(--brass-plate);--fg:var(--on-brass);--fg-2:var(--on-plate-2);--muted:var(--on-plate-muted);--accent-fg:var(--on-brass);--ok:var(--ok-paper);--warn:var(--warn-paper)}
+
+/* sheet */
+html,body{margin:0;background:oklch(0.14 0.011 264);color:var(--on-ink);font:14px/1.45 var(--font-sans)}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;
+  background:oklch(0.12 0.011 264 / .92);border-bottom:1px solid var(--ink-line);backdrop-filter:blur(8px)}
+.bar h1{font:600 15px var(--font-sans);margin:0 12px 0 0;letter-spacing:-.01em}.bar h1 b{color:var(--brass-fg-ink);font-weight:600}
+.bar button,.bar a{font:500 13px var(--font-sans);color:var(--on-ink);background:var(--ink-750);border:1px solid var(--ink-line);border-radius:8px;padding:6px 10px;cursor:pointer;text-decoration:none}
+.bar button[aria-pressed="true"]{background:var(--brass);color:var(--on-brass);border-color:transparent}
+.bar .meta{margin-left:auto;color:var(--on-ink-muted);font-size:12px}
+section.charsheet{padding:20px 16px 36px;border-bottom:1px solid var(--ink-line)}
+section.charsheet>h2{font:600 22px var(--font-display);margin:0 0 4px}
+section.charsheet>p{margin:0 0 14px;color:var(--on-ink-2);font-size:13px}
+table{border-collapse:separate;border-spacing:4px}
+th{font:600 11px var(--font-sans);text-transform:uppercase;letter-spacing:.12em;color:var(--on-ink-muted);text-align:left;padding:2px 6px;white-space:nowrap}
+td.lbl{font:500 12px var(--font-mono);color:var(--on-ink-2);padding-right:10px;white-space:nowrap;vertical-align:middle}
+td.lbl button{font:600 11px var(--font-sans);margin-left:6px;padding:2px 7px;border-radius:6px;border:1px solid var(--ink-line);background:var(--ink-750);color:var(--on-ink);cursor:pointer}
+td.cell{background:var(--bg);border-radius:10px;padding:8px;text-align:center;vertical-align:middle;line-height:0}
+td.cell[data-mood="paper"]{background:var(--paper) url(../assets/paper-grain.png) repeat;background-size:200px}
+td.cell[data-mood="brass"]{background:repeating-linear-gradient(90deg,oklch(1 0 0 / .045) 0 1px,transparent 1px 3px),linear-gradient(160deg,oklch(0.86 0.11 84),oklch(0.78 0.13 76) 45%,oklch(0.70 0.13 68))}
+td.cell img{display:inline-block}
+.cell .stage{display:inline-block;position:relative}
+.sizes{font:500 11px var(--font-mono);color:var(--on-ink-muted)}
+/* ?layout=grid: rows flow as tiles, for compact screenshots */
+.grid table,.grid tbody{display:flex;flex-wrap:wrap;gap:6px}
+.grid tr:first-child{display:none}
+.grid tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px;border:1px solid var(--ink-line);border-radius:12px;max-width:calc(100vw - 48px)}
+.grid td.lbl{flex-basis:100%;padding:0 2px 2px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>pass<b>GUI</b> · cast sheet</h1>
+  <button type="button" id="b-paused" aria-pressed="false">Paused</button>
+  <button type="button" id="b-reduced" aria-pressed="false">Reduced</button>
+  <button type="button" id="b-play">Play moves</button>
+  <button type="button" id="b-auto" aria-pressed="false">Auto-play</button>
+  <button type="button" id="b-track" aria-pressed="false">Track pointer</button>
+  <span class="meta" id="meta"></span>
+</div>
+<main id="sheet"></main>
+<script type="module">
+import { mount, renderSVG, describe } from '../js/characters.js';
+
+const qs = new URLSearchParams(location.search);
+const list = (k, d) => (qs.get(k) ? qs.get(k).split(',') : d);
+const ONLY = list('only', ['pip', 'tico', 'dado', 'bubbles', 'pidge']);
+const BGS = list('bg', ['ink', 'paper', 'brass']);
+const SIZES = list('sizes', ['48', '96', '200']).map(Number);
+const ROWRE = qs.get('rows') ? new RegExp(qs.get('rows')) : null;
+const FREEZE = qs.has('freeze') ? Number(qs.get('freeze')) : null;
+const H = document.documentElement;
+if (qs.get('layout') === 'grid') document.body.classList.add('grid');
+if (qs.get('paused') === '1') H.classList.add('paused');
+if (qs.get('reduced') === '1' || (!qs.has('reduced') && matchMedia('(prefers-reduced-motion: reduce)').matches)) H.classList.add('reduced');
+const NAME = { pip: 'Pip', tico: 'Tico', dado: 'Dado', bubbles: 'Bubbles / Bolha', pidge: 'Pidge / Pombo' };
+
+// Each row: key, opts for mount, optional setup(ctrl), optional move (played by "Play moves" / freeze).
+const ROWS = {
+  pip: [
+    ['pose-idle', {}], ['pose-sit', { pose: 'sit' }], ['pose-wave', { pose: 'wave' }], ['pose-point', { pose: 'point' }],
+    ['pose-walk', { pose: 'walk' }], ['pose-walk-left', { pose: 'walk', facing: 'left' }], ['pose-carry', { pose: 'carry' }],
+    ['pose-carry+stub', { pose: 'carry', prop: 'stub' }], ['pose-read', { pose: 'read' }], ['pose-polish', { pose: 'polish' }],
+    ['pose-sleep', { pose: 'sleep' }],
+    ['expr-o', { expression: 'o' }], ['expr-worried', { expression: 'worried' }], ['expr-worried+hook', { expression: 'worried', prop: 'hook' }],
+    ['expr-grin', { expression: 'grin' }], ['expr-closed', { expression: 'closed' }],
+    ['prop-stub', { prop: 'stub' }], ['prop-cloth', { prop: 'cloth' }], ['prop-book', { prop: 'book' }],
+    ['crop-face', { crop: 'face' }],
+    ['move-turn', {}, null, 'turn'], ['move-hop', {}, null, 'hop'], ['move-squash', {}, null, 'squash'], ['move-appear', { hidden: true }, null, 'appear'],
+    ['move-hop+sit', { pose: 'sit' }, null, 'hop'], ['move-hop+stub (download)', { pose: 'carry', prop: 'stub' }, null, 'hop'],
+    ['standalone wave', { pose: 'wave' }, 'svg'], ['standalone sleep', { pose: 'sleep' }, 'svg'],
+  ],
+  tico: [
+    ['idle', { progress: .25 }], ['progress .6', { progress: .6 }], ['hurry', { progress: .88, hurry: true }],
+    ['expr-o', { expression: 'o', progress: .4 }], ['expr-grin', { expression: 'grin', progress: .1 }],
+    ['move-hop', { progress: .02 }, null, 'hop'], ['move-digits', { progress: .02 }, null, 'digits'],
+    ['standalone', { progress: .3 }, 'svg'], ['standalone hurry', { progress: .9, hurry: true }, 'svg'],
+  ],
+  dado: [
+    ['idle', {}], ['excellent', { excellent: true }], ['expr-o', { expression: 'o' }],
+    ['move-roll', {}, null, 'roll'], ['move-roll+excellent', { excellent: true }, null, 'roll'], ['move-hop', {}, null, 'hop'],
+    ['standalone', {}, 'svg'], ['standalone excellent', { excellent: true }, 'svg'],
+  ],
+  bubbles: [
+    ['idle', {}], ['expr-o', { expression: 'o' }], ['holding', {}, c => c.hold('••••••', 45)],
+    ['move-hold', {}, null, 'hold'], ['move-pop', {}, c => c.hold('••••••', 45), 'pop'],
+    ['standalone', {}, 'svg'], ['standalone holding', { holding: true, progress: .35 }, 'svg'],
+  ],
+  pidge: [
+    ['idle', {}], ['prop-tea', { prop: 'tea' }], ['prop-tea+letter (catch card 3)', { prop: 'tea letter' }], ['prop-letter', { prop: 'letter' }],
+    ['sleep', { pose: 'sleep' }], ['move-sip', { prop: 'tea letter' }, null, 'sip'], ['move-wake', { pose: 'sleep' }, null, 'wake'],
+    ['move-hop', {}, null, 'hop'],
+    ['standalone tea', { prop: 'tea letter' }, 'svg'], ['standalone sleep', { pose: 'sleep' }, 'svg'],
+  ],
+};
+
+const sheet = document.getElementById('sheet');
+const movers = [];   // [ctrl, move, setup]
+const all = [];
+let count = 0;
+const bytes = s => new TextEncoder().encode(s).length;
+
+for (const name of ONLY) {
+  const d = describe(name);
+  const sec = document.createElement('section');
+  sec.className = 'charsheet';
+  sec.id = name;
+  sec.innerHTML = `<h2>${NAME[name]}</h2><p>poses: ${d.poses.join(', ')} · expressions: ${d.expressions.join(', ')} · moves: ${d.moves.join(', ')} · props: ${d.props.join(', ') || '-'} · <span class="sizes" data-size></span></p>`;
+  const table = document.createElement('table');
+  const head = document.createElement('tr');
+  head.innerHTML = '<th></th>' + BGS.map(b => SIZES.map(z => `<th>${b} ${z}</th>`).join('')).join('');
+  table.append(head);
+  for (const [key, opts, setup, move] of ROWS[name]) {
+    if (ROWRE && !ROWRE.test(key)) continue;
+    const tr = document.createElement('tr');
+    const lbl = document.createElement('td');
+    lbl.className = 'lbl';
+    lbl.textContent = key;
+    tr.append(lbl);
+    const row = [];
+    for (const bg of BGS) for (const size of SIZES) {
+      const td = document.createElement('td');
+      td.className = 'cell';
+      td.dataset.mood = bg;
+      tr.append(td);
+      if (setup === 'svg') {
+        const img = new Image(size, size);
+        img.alt = `${name} ${key}`;
+        img.src = 'data:image/svg+xml,' + encodeURIComponent(renderSVG(name, { ...opts, size }));
+        td.append(img);
+        continue;
+      }
+      const c = await mount(td, name, { ...opts, size, track: qs.get('track') === '1' });
+      all.push(c);
+      count++;
+      if (typeof setup === 'function') setup(c);
+      if (move) row.push(c);
+    }
+    if (move) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = 'play';
+      b.addEventListener('click', () => row.forEach(c => playMove(c, move, setup)));
+      lbl.append(b);
+      row.forEach(c => movers.push([c, move, setup]));
+    }
+    table.append(tr);
+  }
+  sec.append(table);
+  sheet.append(sec);
+  // template size (the default state, as mounted) — spec: each SVG string <= 4 KB
+  const probe = document.createElement('div');
+  const c = await mount(probe, name, {});
+  sec.querySelector('[data-size]').textContent = `svg string ≈ ${bytes(c.el.outerHTML)} B (default state)`;
+  c.destroy();
+}
+
+function playMove(c, move, setup) {
+  if (move === 'digits') return c.setDigits(String(Math.floor(Math.random() * 1e6)).padStart(6, '0')), c.play('hop');
+  if (move === 'hold') return c.hold('••••••', 6);
+  if (move === 'pop') { if (!c.el.classList.contains('is-holding')) c.hold('••••••', 45); return setTimeout(() => c.pop(), 900); }
+  if (move === 'wake') { c.sleep(true); return setTimeout(() => c.wake(), 500); }
+  if (move === 'appear') { c.el.classList.add('is-hidden'); }
+  return c.play(move);
+}
+
+document.getElementById('meta').textContent = `${count} live instances · html.${[...H.classList].join(' .') || '(none)'}`;
+const toggle = (id, fn) => { const b = document.getElementById(id); b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); fn(on); }); return b; };
+const bp = toggle('b-paused', on => H.classList.toggle('paused', on)); bp.setAttribute('aria-pressed', H.classList.contains('paused'));
+const br = toggle('b-reduced', on => H.classList.toggle('reduced', on)); br.setAttribute('aria-pressed', H.classList.contains('reduced'));
+toggle('b-track', on => all.forEach(c => c.track(on))).setAttribute('aria-pressed', qs.get('track') === '1');
+let auto = 0;
+toggle('b-auto', on => { clearInterval(auto); if (on) { movers.forEach(m => playMove(...m)); auto = setInterval(() => movers.forEach(m => playMove(...m)), 2600); } });
+document.getElementById('b-play').addEventListener('click', () => movers.forEach(m => playMove(...m)));
+
+// Freeze mode for screenshots: ?freeze=<ms> starts every move row at once, then holds all
+// animations at that time. ?freeze=<ms>&moves=0 freezes the idle loops only.
+if (FREEZE != null) {
+  if (qs.get('moves') !== '0') for (const [c, move] of movers) {
+    const el = c.el;
+    if (move === 'digits') { el.querySelectorAll('.dg').forEach(t => t.classList.add('flip')); el.classList.add('play-hop'); }
+    else if (move === 'hold') { el.classList.add('is-holding', 'play-rise'); }
+    else if (move === 'pop') { el.classList.add('is-holding', 'is-popping'); }
+    else if (move === 'wake') { c.sleep(false); el.classList.add('play-wake'); }
+    else { el.classList.remove('is-hidden'); el.classList.add(`play-${move}`); }
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const a of document.getAnimations()) { a.pause(); a.currentTime = FREEZE; }
+    for (const s of document.querySelectorAll('svg.char')) { s.pauseAnimations?.(); s.setCurrentTime?.(FREEZE / 1000); }
+    document.body.dataset.frozen = '1';
+  }));
+}
+if (qs.get('pointer')) { const [x, y] = qs.get('pointer').split(':').map(Number); setTimeout(() => dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' })), 300); }
+window.__castReady = true;
+</script>
+</body>
+</html>

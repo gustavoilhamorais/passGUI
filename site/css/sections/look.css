@@ -1,0 +1,152 @@
+/* look: "The Gallery" (spec §7.5). An accessible screenshot carousel under two spotlights.
+   Exit "spotlight flood" (§8): content fades, the cones swing upright, widen and brighten, and the
+   shader dissolves gallery → brass from the two apexes. Everything scroll-driven here is a pure
+   function of --enter / --exit (written by scenes.js); --aim / --aim0 come from look.js. */
+
+#look{
+  --pad:10px;                                   /* the frame's mat */
+  --gap:clamp(20px, 3.4vw, 64px);               /* between frames */
+  --reserve:430px;                              /* height the head, plaque and paddings need */
+  --wi:max(240px, min(calc(72vw - 2 * var(--pad) - 2px), 1018px, calc((100svh - var(--reserve)) * 1.5789)));
+  --hi:calc(var(--wi) / 1.5789);                /* screenshot height: the same on every slide */
+  --slide:calc(var(--wi) + 2 * var(--pad) + 2px);
+  --beam:oklch(0.86 0.11 82);
+}
+
+/* ---- scroll-driven progress (no JS: --enter = 1, --exit = 0, so the end state shows) ---------- */
+#look .scene__body{
+  /* lights come on as the room scrolls in */
+  --lit:clamp(0, calc((var(--enter, 1) - 0.3) / 0.55), 1);
+  /* exit phases (after a 30svh hold): head out .16 → .4, frames out by .6, cones widen to .85 then fade */
+  --xh:clamp(0, calc((var(--exit, 0) - 0.16) / 0.24), 1);
+  --xf0:clamp(0, calc(var(--exit, 0) / 0.6), 1);
+  --xf:calc(var(--xf0) * var(--xf0) * (3 - 2 * var(--xf0)));
+  --xw0:clamp(0, calc(var(--exit, 0) / 0.85), 1);
+  --xw:calc(var(--xw0) * var(--xw0) * (3 - 2 * var(--xw0)));
+  --xo:clamp(0, calc((var(--exit, 0) - 0.85) / 0.15), 1);
+}
+
+/* ---- layout ------------------------------------------------------------------------------------ */
+#look .scene__content{min-height:100svh;display:flex;flex-direction:column;justify-content:center;
+  padding-bottom:clamp(20px, 3svh, 48px)}
+#look .look__carousel{display:grid;row-gap:clamp(14px, 2.6svh, 30px);
+  grid-template-columns:[full-start] minmax(var(--gutter), 1fr) [content-start] minmax(0, 1200px) [content-end] minmax(var(--gutter), 1fr) [full-end]}
+#look .look__head{grid-column:content;display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s-6)}
+#look .look__intro{display:grid;gap:12px;flex:1 1 auto;min-width:0}
+#look .look__intro h2{margin-top:2px}
+#look .look__sub{font-size:var(--fs-lead);line-height:1.45;color:var(--fg-2);max-width:46ch}
+#look .look__stage{grid-column:full;position:relative}
+
+#look :is(.look__intro, .look__controls){opacity:calc(1 - var(--xh));translate:0 calc(var(--xh) * -18px)}
+#look .look__stage{opacity:calc(1 - var(--xf));scale:calc(1 - 0.1 * var(--xf))}
+#look[data-phase="exit"] :is(.look__intro, .look__controls, .look__stage){will-change:opacity, translate, scale}
+
+/* ---- controls: round ghost buttons + the counter ----------------------------------------------- */
+#look .look__controls{display:flex;align-items:center;gap:6px;flex:none;padding-bottom:4px}
+#look .look__btn{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;color:var(--fg);
+  box-shadow:inset 0 0 0 1px oklch(0.81 0.135 78 / .38);
+  transition:background-color var(--d-2) var(--ease-out),box-shadow var(--d-2) var(--ease-out),color var(--d-2) var(--ease-out),scale var(--d-1) var(--ease-out)}
+#look .look__btn:hover{color:var(--accent-fg);background:oklch(0.81 0.135 78 / .1);box-shadow:inset 0 0 0 1px oklch(0.81 0.135 78 / .75)}
+#look .look__btn:active{scale:.93}
+#look .look__btn .ico{width:22px;height:22px}
+#look .look__count{display:flex;align-items:baseline;justify-content:center;gap:.4em;min-width:4.6em;
+  font-feature-settings:"tnum" 1;font-variant-numeric:tabular-nums;white-space:nowrap}
+#look .look__now{font:600 30px/1 var(--font-display);color:var(--fg);min-width:.65em;text-align:right}
+#look .look__of{font:500 var(--fs-small)/1 var(--font-sans);color:var(--muted)}
+html:not(.js) #look .look__controls{display:none}
+
+/* ---- the track: native horizontal scroll-snap, the active frame centred ------------------------ */
+#look .look__track{position:relative;display:flex;align-items:flex-start;gap:var(--gap);
+  overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;
+  /* tall padding so the frame's glow isn't clipped by the scroller; negative margins give it back */
+  padding:64px calc((100% - var(--slide)) / 2) 44px;margin-block:-38px -14px;
+  -webkit-mask-image:linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+  mask-image:linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+  scrollbar-width:thin;scrollbar-color:oklch(0.81 0.135 78 / .4) transparent}
+html.js #look .look__track{scrollbar-width:none;cursor:grab}
+html.js #look .look__track::-webkit-scrollbar{display:none}
+/* The track's box is padded for the glows, so its own ring would cut through the heading: when the
+   track has keyboard focus, the ring is drawn around the active frame instead (same colour and width). */
+#look .look__track:focus-visible{outline:none}
+#look .look__track:focus-visible .look__slide.is-active .look__frame{outline:2px solid var(--focus);outline-offset:5px}
+#look .look__track.is-drag{scroll-snap-type:none;cursor:grabbing;-webkit-user-select:none;user-select:none}
+#look .look__slide{flex:0 0 var(--slide);display:flex;justify-content:center;scroll-snap-align:center;scroll-snap-stop:always}
+
+#look .look__fig{display:flex;flex-direction:column;align-items:center;gap:16px;
+  transition:opacity 450ms var(--ease-out),scale 450ms var(--ease-out),filter 450ms var(--ease-out)}
+/* neighbours stand in shadow, so a light-theme shot never out-pulls the lit frame */
+html.js #look .look__slide:not(.is-active) .look__fig{opacity:.34;scale:.94;cursor:pointer;filter:brightness(.62) saturate(.7)}
+html.js #look .look__slide:not(.is-active) .look__plaque{opacity:0;translate:0 -6px}
+#look .look__plaque{transition:opacity 450ms var(--ease-out),translate 450ms var(--ease-out)}
+html.reduced #look :is(.look__fig, .look__plaque){transition:opacity 150ms linear}
+
+/* the frame: brass hairline, ink mat, the screenshot inset */
+#look .look__frame{position:relative;padding:var(--pad);border:1px solid oklch(0.81 0.135 78 / .5);border-radius:18px;
+  background:linear-gradient(180deg, oklch(0.235 0.014 264), var(--ink-750) 30%);
+  box-shadow:inset 0 1px 0 oklch(1 0 0 / .06),var(--sh-ink),var(--glow-brass)}
+#look .look__frame img{width:var(--wi);height:var(--hi);max-width:none;border-radius:10px;object-fit:cover;
+  background:var(--ink-900);box-shadow:0 0 0 1px oklch(0.285 0.015 264 / .9);-webkit-user-drag:none}
+#look .look__slide--tall .look__frame img{width:calc(var(--hi) * var(--tall-k, 1) * 2 / 3);height:calc(var(--hi) * var(--tall-k, 1))}
+#look .look__slide.is-active .look__frame{box-shadow:inset 0 1px 0 oklch(1 0 0 / .06),var(--sh-ink),0 0 64px oklch(0.81 0.135 78 / .28)}
+
+/* the plaque: a small engraved brass label under each frame */
+#look .look__plaque{position:relative;display:flex;flex-direction:column;gap:2px;max-width:min(100%, 34rem);
+  padding:9px 26px 10px;border-radius:8px;color:var(--on-brass);text-shadow:0 1px 0 oklch(1 0 0 / .4);
+  background:var(--brass-grad);background-size:100% 165%;
+  box-shadow:inset 0 1px 0 oklch(1 0 0 / .55),inset 0 -1px 0 oklch(0.45 0.09 66 / .45),0 6px 16px oklch(0.05 0.01 264 / .55)}
+#look .look__plaque::before,#look .look__plaque::after{content:"";position:absolute;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%, #FFF1CC, #B07A25 70%);box-shadow:0 0 0 .5px oklch(0.35 0.06 66 / .7)}
+#look .look__plaque::before{left:9px}
+#look .look__plaque::after{right:9px}
+#look .look__ptitle{font:600 18px/1.25 var(--font-display);letter-spacing:-0.005em}
+#look .look__pline{font:400 14px/1.4 var(--font-sans);color:var(--on-plate-2)}
+
+/* ---- spotlights: two cones from the ceiling, aimed at the active frame ------------------------- */
+#look .look__lights{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:clip}
+#look .look__lamp{position:absolute;top:-6svh;left:30%;width:0;height:0;
+  --aim-css:atan2(-20vw, 62svh);
+  opacity:calc((0.16 + 0.29 * var(--xw)) * var(--lit) * (1 - var(--xo)));
+  rotate:calc(var(--aim0, var(--aim-css)) * -1 * var(--xw))}
+#look .look__lamp--r{left:70%;--aim-css:atan2(20vw, 62svh)}
+#look .look__beam{position:absolute;top:0;left:-48vh;width:96vh;height:128svh;transform-origin:50% 0;
+  rotate:var(--aim, var(--aim-css));scale:calc(1 + 6 * var(--xw)) 1;
+  background:conic-gradient(from 180deg at 50% 0, var(--beam) 0deg, var(--beam) 7deg, transparent 15deg, transparent 345deg, var(--beam) 353deg, var(--beam) 360deg);
+  -webkit-mask-image:linear-gradient(180deg, transparent 4%, #000 16%, #000 46%, transparent 92%);
+  mask-image:linear-gradient(180deg, transparent 4%, #000 16%, #000 46%, transparent 92%);
+  transition:rotate 520ms var(--ease-out)}
+html.reduced #look .look__beam{transition:none}
+/* the beams are big soft gradients: while pinned, raster them once and let the compositor turn and
+   stretch them (not before or after: the layers are huge, §9.3) */
+html.js:not(.reduced) #look:is([data-phase="hold"], [data-phase="exit"]) .look__beam{will-change:transform}
+#look[data-phase="exit"] .look__lamp{will-change:transform, opacity}
+
+/* ---- exit overlay: props only (the shader paints the flood) ------------------------------------ */
+#look .look__glare{position:absolute;top:-34svh;left:30%;width:min(110vw, 120svh);aspect-ratio:1;translate:-50% 0;border-radius:50%;
+  background:radial-gradient(closest-side, oklch(0.97 0.05 88 / .5), oklch(0.86 0.11 82 / .16) 48%, transparent);
+  opacity:calc(clamp(0, calc((var(--exit, 0) - 0.12) / 0.4), 1) * (1 - var(--xo)));
+  scale:calc(0.6 + 0.6 * var(--xw))}
+#look .look__glare--r{left:70%}
+/* no shader canvas (module failed, or not loaded yet): paint the brass flood here instead */
+#look .look__flood{display:none;position:absolute;inset:0;
+  background:repeating-linear-gradient(90deg, oklch(1 0 0 / .045) 0 1px, transparent 1px 3px),
+    linear-gradient(20deg, oklch(0.86 0.11 84), oklch(0.78 0.13 76) 45%, oklch(0.70 0.13 68));
+  -webkit-mask-image:radial-gradient(150% 130% at 50% -10%, #000 calc(var(--exit, 0) * 118% - 14%), transparent calc(var(--exit, 0) * 118% + 2%));
+  mask-image:radial-gradient(150% 130% at 50% -10%, #000 calc(var(--exit, 0) * 118% - 14%), transparent calc(var(--exit, 0) * 118% + 2%))}
+:is(html.no-shader, html.js:not(.gl):not(.no-gl)) #look .look__flood{display:block}
+
+/* ---- small screens: slides 88vw, controls under the track -------------------------------------- */
+@media (max-width: 767.98px){
+  #look{--reserve:470px;--wi:max(200px, min(calc(88vw - 2 * var(--pad) - 2px), calc((100svh - var(--reserve)) * 1.5789)))}
+  #look .look__head{display:contents}
+  #look .look__intro{grid-column:content;grid-row:1;gap:10px}
+  #look .look__stage{grid-row:2}
+  #look .look__controls{grid-column:content;grid-row:3;justify-self:center;padding-bottom:0}
+  #look{--gap:12px;--tall-k:1.35}   /* the portrait shot gets a little more height on phones */
+  #look .look__track{align-items:center}
+  #look .look__track{padding-block:56px 40px;margin-block:-38px -18px;-webkit-mask-image:none;mask-image:none}
+  #look .look__fig{gap:12px}
+  #look .look__plaque{padding:8px 22px 9px}
+  #look .look__ptitle{font-size:17px}
+  #look .look__pline{font-size:13.5px}
+  #look .look__sub{font-size:var(--fs-body)}
+}

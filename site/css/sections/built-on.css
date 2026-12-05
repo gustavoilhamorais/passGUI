@@ -1,0 +1,235 @@
+/* built-on: "The Constellation" (spec §7.8). Five everyday objects orbit the passGUI tile on the
+   night sky; spokes connect them one by one over the hold; on exit the outer orbit becomes a paper
+   speech bubble that grows to cover the viewport (faq follows on paper). Every selector is scoped
+   under #built-on. Scroll-driven values come from --enter/--hold/--exit (scenes.js) or from
+   js/sections/built-on.js, which also positions the nodes. Design units: the orbit stage is a
+   960x520 box centred on the tile; 100cqw of the stage = 960 units. */
+
+#built-on .built{min-height:100svh;display:flex;flex-direction:column;padding-bottom:clamp(18px,3svh,34px)}
+#built-on .built__sprite{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
+
+/* ---- head ---------------------------------------------------------------------------------- */
+#built-on .built__head{display:grid;justify-items:start;gap:14px;
+  opacity:clamp(0,1 - var(--exit,0) * 3.4,1);transform:translate3d(0,calc(min(var(--exit,0),.3) * -110px),0)}
+#built-on .built__head h2{max-width:15.5em}
+#built-on .built__head .lead{max-width:46ch}
+#built-on .built__head > :nth-child(2){--i:1}
+#built-on .built__head > :nth-child(3){--i:2}
+
+/* ---- the sky: a size container, so the stage fits whatever height is left ------------------ */
+#built-on .built__sky{flex:1 1 0;min-height:300px;container-type:size;display:grid;place-items:center;
+  padding-inline:var(--gutter);margin-block:clamp(4px,1.4svh,18px)}
+#built-on .built__stage{position:relative;isolation:isolate;width:min(100cqw,calc(100cqh * 960 / 520));aspect-ratio:960 / 520;
+  container-type:inline-size}
+#built-on .built__orbits,#built-on .built__links{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#built-on .built__orbits{z-index:0}
+#built-on .built__links{z-index:1;opacity:clamp(0,1 - (var(--exit,0) - .04) * 3.2,1)}
+
+/* orbits: the app's WELCOME_ORBIT dashes, drawn in from the centre as the section enters */
+#built-on .built__ring{fill:none;stroke:var(--on-ink-faint);stroke-width:1.5;stroke-dasharray:1.5 9;stroke-linecap:round;
+  --ring:clamp(0,(var(--enter,1) - var(--r0,.5)) * 4,1);
+  opacity:calc(var(--ring) * clamp(0,1 - (var(--exit,0) - var(--r1,0)) * 3.6,1));
+  transform:rotate(-12deg) scale(calc((.84 + .16 * var(--ring)) * (1 - .12 * clamp(0,var(--exit,0) * 3,1))))}
+#built-on .built__ring--1{--r0:.5;--r1:0}
+#built-on .built__ring--2{--r0:.56;--r1:.03}
+#built-on .built__ring--3{--r0:.62;--r1:.06}
+/* when the outer orbit hands off to the exit overlay, it stays put (built-on.js hides it on the swap) */
+#built-on.is-handoff .built__ring--3{opacity:var(--ring);transform:rotate(-12deg) scale(calc(.84 + .16 * var(--ring)))}
+
+/* spokes: one per tool, drawn from the tile to the node over the hold (built-on.js) */
+#built-on .built__spoke{stroke:var(--brass);stroke-width:1.25;stroke-linecap:round;opacity:.38;
+  transition:opacity var(--d-3) var(--ease-out),stroke-width var(--d-3) var(--ease-out)}
+#built-on .built__spoke.is-hot{opacity:.95;stroke-width:2.2}
+#built-on .built__tip{fill:var(--brass-hi);opacity:0}
+
+/* mobile decoration: static mini nodes inside the SVG */
+#built-on .built__minis{display:none}
+#built-on .built__minis circle{fill:var(--ink-750);stroke:var(--brass);stroke-width:3}
+#built-on .built__minis use{fill:none;stroke:var(--brass-fg-ink);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+
+/* twinkles (the app's sparkle path) */
+#built-on .built__sparks{position:absolute;inset:0;z-index:0;pointer-events:none;
+  opacity:calc(clamp(0,(var(--enter,1) - .76) * 5,1) * clamp(0,1 - var(--exit,0) * 3.4,1))}
+#built-on .built__spark{position:absolute;left:50%;top:50%;width:calc(var(--s) * 100cqw / 960);aspect-ratio:1;
+  transform:translate(calc(var(--x) * 100cqw / 960 - 50%),calc(var(--y) * 100cqw / 960 - 50%))}
+#built-on .built__spark svg{display:block;width:100%;height:100%;overflow:visible}
+#built-on .built__spark path{fill:var(--brass);transform-box:fill-box;transform-origin:center;
+  animation:built-twinkle 2.6s var(--ease-in-out) var(--d,0s) infinite}
+#built-on .built__spark--1{--x:-410;--y:-176;--s:22;--d:0s}
+#built-on .built__spark--2{--x:430;--y:-150;--s:15;--d:-.65s}
+#built-on .built__spark--3{--x:396;--y:196;--s:24;--d:-1.3s}
+#built-on .built__spark--4{--x:-292;--y:214;--s:13;--d:-1.95s}
+@keyframes built-twinkle{0%,100%{opacity:.18;transform:scale(.5)}50%{opacity:1;transform:scale(1)}}
+
+/* satellites: little brass moons riding the orbits */
+#built-on .built__sat{--z:8px;position:absolute;left:50%;top:50%;z-index:1;width:var(--z);height:var(--z);
+  margin:calc(var(--z) / -2) 0 0 calc(var(--z) / -2);border-radius:50%;background:var(--brass-hi);pointer-events:none;
+  box-shadow:0 0 0 2px oklch(.81 .135 78 / .18),0 0 12px 1px oklch(.81 .135 78 / .6);
+  transform:translate3d(calc(var(--x) * 100cqw / 960),calc(var(--y) * 100cqw / 960),0)}
+#built-on .built__sat--1{--x:-406.06;--y:102.03}
+#built-on .built__sat--2{--x:272.43;--y:20.9;--z:5px}
+#built-on .built__sat--3{--x:-74.25;--y:-75.46;--z:4px}
+
+/* ---- the tile: passGUI's mark; its key turns home as the section arrives ------------------- */
+#built-on .built__tile{position:absolute;left:50%;top:50%;z-index:3;width:12.5cqw;aspect-ratio:1;border-radius:var(--r-tile);
+  --tin:clamp(0,(var(--enter,1) - .5) * 5,1);--tout:clamp(0,(var(--exit,0) - .05) * 3.6,1);
+  opacity:calc(var(--tin) * (1 - var(--tout)));
+  transform:translate(-50%,-50%) scale(calc((.8 + .2 * var(--tin)) * (1 - .3 * var(--tout))));
+  box-shadow:0 0 0 1px oklch(1 0 0 / .05),var(--glow-brass),0 0 140px 10px oklch(.81 .135 78 / .1),var(--sh-ink)}
+#built-on .built__mark{display:block;width:100%;height:100%}
+#built-on .built__key{transform-box:fill-box;transform-origin:50% 50%;transform:rotate(var(--turn,0deg))}
+#built-on .built__pulse{position:absolute;inset:0;border-radius:var(--r-tile);box-shadow:0 0 0 1.5px var(--brass),0 0 18px oklch(.81 .135 78 / .4);
+  opacity:0;pointer-events:none}
+
+@property --built-hs{syntax:'<number>';inherits:false;initial-value:1}
+/* ---- nodes (desktop): buttons that orbit; built-on.js moves them ---------------------------- */
+#built-on .built__nodes{position:absolute;inset:0;pointer-events:none}
+#built-on .built__node{--disc:clamp(44px,5.8333cqw,56px);position:absolute;left:50%;top:50%;z-index:2;width:0;height:0;
+  transform:translate3d(calc(var(--x) * 100cqw / 960),calc(var(--y) * 100cqw / 960),0)}
+#built-on .built__node--gnupg{--x:-138.58;--y:96.25}
+#built-on .built__node--pass{--x:138.58;--y:-96.25}
+#built-on .built__node--git{--x:-241.09;--y:-45.91}
+#built-on .built__node--rust{--x:72.34;--y:164.28}
+#built-on .built__node--rune{--x:-.73;--y:-179.5}
+#built-on .built__node.is-front{z-index:4}
+#built-on .built__node.is-open{z-index:6}
+#built-on .built__btn{position:absolute;left:calc(var(--disc) / -2);top:calc(var(--disc) / -2);width:var(--disc);height:var(--disc);
+  border-radius:50%;color:var(--fg);pointer-events:auto;-webkit-tap-highlight-color:transparent}
+#built-on.is-leaving .built__btn{pointer-events:none}
+#built-on .built__disc{position:absolute;inset:0;display:grid;place-items:center;border-radius:50%;background:var(--ink-750);color:var(--accent-fg);
+  box-shadow:inset 0 0 0 1.5px oklch(.81 .135 78 / .4),0 6px 18px oklch(.05 .01 264 / .5);
+  transform:scale(calc(var(--ds,1) * var(--built-hs,1)));
+  transition:background-color var(--d-2) var(--ease-out),color var(--d-2) var(--ease-out),box-shadow var(--d-4) var(--ease-out),--built-hs var(--d-3) var(--ease-back)}
+#built-on .built__node.is-lit .built__disc{box-shadow:inset 0 0 0 1.5px var(--brass),0 0 0 5px oklch(.81 .135 78 / .07),0 0 26px oklch(.81 .135 78 / .22),0 6px 18px oklch(.05 .01 264 / .5)}
+#built-on .built__btn:hover .built__disc,#built-on .built__node.is-open .built__disc{--built-hs:1.08;background:var(--brass);color:var(--on-brass);
+  box-shadow:inset 0 0 0 1.5px var(--brass-hover),0 0 0 6px oklch(.81 .135 78 / .16),0 0 38px oklch(.81 .135 78 / .4)}
+#built-on .built__node .built__ico{width:calc(var(--disc) * .46);height:calc(var(--disc) * .46)}
+/* labels cross the dotted orbits: a night halo (8 offsets ≈ 2.5px outline + soft glow) keeps them
+   readable. Not -webkit-text-stroke: axe reads a stroke's colour as the text colour (1.02:1). */
+#built-on .built__label{--built-halo:var(--ink-950);position:absolute;left:50%;top:calc(100% + 9px);display:flex;flex-direction:column;align-items:center;gap:2px;
+  transform:translateX(-50%);white-space:nowrap;text-align:center;line-height:1.15;pointer-events:none;
+  text-shadow:-2px -2px 1px var(--built-halo),0 -2.5px 1px var(--built-halo),2px -2px 1px var(--built-halo),2.5px 0 1px var(--built-halo),
+    2px 2px 1px var(--built-halo),0 2.5px 1px var(--built-halo),-2px 2px 1px var(--built-halo),-2.5px 0 1px var(--built-halo),
+    0 0 6px var(--built-halo),0 0 16px var(--built-halo)}
+#built-on .built__node.is-up .built__label{top:auto;bottom:calc(100% + 9px)}
+#built-on .built__name{font:600 15px/1.2 var(--font-sans);letter-spacing:-.005em;color:var(--fg)}
+#built-on .built__tag{font:500 12px/1.25 var(--font-mono);letter-spacing:.01em;color:var(--fg-2)}
+
+/* the one-liner card, next to its node (side chosen by built-on.js so it stays on screen) */
+#built-on .built__card{position:absolute;top:0;left:calc(var(--disc) / 2 + 18px);z-index:1;width:max-content;max-width:min(264px,40vw);
+  padding:13px 16px 14px;border-radius:14px;background:var(--ink-750);
+  box-shadow:inset 0 0 0 1px oklch(.81 .135 78 / .3),inset 0 0 0 5px var(--ink-750),inset 0 0 0 5.5px oklch(.81 .135 78 / .12),0 18px 44px oklch(.05 .01 264 / .62);
+  opacity:0;visibility:hidden;pointer-events:none;transform:translate3d(-8px,-50%,0);
+  transition:opacity var(--d-2) var(--ease-out),transform var(--d-3) var(--ease-out),visibility 0s linear var(--d-3)}
+#built-on .built__card::before{content:"";position:absolute;top:50%;left:-6px;width:12px;height:12px;background:var(--ink-750);
+  box-shadow:inset 1px -1px 0 oklch(.81 .135 78 / .3);transform:translateY(-50%) rotate(45deg)}
+#built-on .built__node.is-left .built__card{left:auto;right:calc(var(--disc) / 2 + 18px);transform:translate3d(8px,-50%,0)}
+#built-on .built__node.is-left .built__card::before{left:auto;right:-6px;box-shadow:inset -1px 1px 0 oklch(.81 .135 78 / .3)}
+#built-on .built__node.is-open .built__card{opacity:1;visibility:visible;pointer-events:auto;transform:translate3d(0,-50%,0);transition-delay:0s}
+#built-on .built__line{font-size:var(--fs-small);line-height:1.45;color:var(--fg-2);text-wrap:pretty}
+#built-on .built__card .built__line{position:relative}
+#built-on .built__card .built__lede{display:block;margin-bottom:3px;font:600 1.1875rem/1.2 var(--font-display);letter-spacing:-.01em;color:var(--accent-fg)}
+
+/* no module yet (or it failed): plain exit fades so content still clears by exit = 1 */
+#built-on:not(.is-live) .built__nodes,#built-on:not(.is-live) .built__sat{opacity:clamp(0,1 - var(--exit,0) * 3.4,1)}
+
+/* ---- timeline: visible under 768px, .sr-only on desktop ------------------------------------ */
+/* (margin-inline restores .container's centring, which base.css's ol[class]{margin:0} outranks) */
+#built-on .built__timeline{display:grid;gap:24px;margin-inline:auto;opacity:clamp(0,1 - var(--exit,0) * 3.4,1)}
+#built-on .built__step{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:16px;align-items:start}
+#built-on .built__step:not(:last-child)::before{content:"";position:absolute;left:21.25px;top:54px;bottom:-18px;
+  border-left:1.5px dashed var(--on-ink-faint)}
+#built-on .built__step:nth-child(2){--i:1}
+#built-on .built__step:nth-child(3){--i:2}
+#built-on .built__step:nth-child(4){--i:3}
+#built-on .built__step:nth-child(5){--i:4}
+#built-on .built__step .built__disc{position:relative;width:44px;height:44px;
+  box-shadow:inset 0 0 0 1.5px var(--brass),0 0 0 5px oklch(.81 .135 78 / .07),0 0 22px oklch(.81 .135 78 / .18)}
+#built-on .built__step .built__ico{width:21px;height:21px}
+#built-on .built__step-head{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;row-gap:2px;padding-top:3px;
+  font:600 17px/1.3 var(--font-sans);letter-spacing:-.01em;color:var(--fg)}
+#built-on .built__step .built__line{margin-top:5px}
+#built-on .built__step .built__lede{font-weight:600;color:var(--accent-fg)}
+
+/* ---- foot ---------------------------------------------------------------------------------- */
+#built-on .built__foot{display:flex;justify-content:center;padding-inline:var(--gutter);opacity:clamp(0,1 - var(--exit,0) * 4,1)}
+#built-on .built__link{gap:10px;padding-inline:18px 22px;background:oklch(0.12 0.011 264 / .55)}
+#built-on .built__link:hover{background:color-mix(in oklch,var(--fg) 9%,oklch(0.12 0.011 264 / .55))}
+
+/* ---- exit overlay: orbit → speech bubble → paper ------------------------------------------- */
+#built-on .built__morph{position:absolute;inset:0;width:100%;height:100%;overflow:visible;opacity:0}
+#built-on .built__paper{fill:var(--paper)}
+#built-on .built__bubble{fill:url(#built-paper);stroke:none}
+#built-on .built__outline{fill:none;stroke:var(--on-ink-faint);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#built-on .built__rim{fill:none;stroke:var(--brass);stroke-width:2;stroke-opacity:0;stroke-linejoin:round}
+#built-on .built__typing{position:absolute;left:0;top:0;display:flex;gap:9px;opacity:0;transform-origin:0 0;pointer-events:none}
+#built-on .built__typing i{display:block;width:12px;height:12px;border-radius:50%;background:var(--on-paper-2);
+  animation:built-type 1.15s var(--ease-in-out) infinite}
+#built-on .built__typing i:nth-child(2){animation-delay:.15s}
+#built-on .built__typing i:nth-child(3){animation-delay:.3s}
+@keyframes built-type{0%,58%,100%{transform:translateY(0);opacity:.5}28%{transform:translateY(-7px);opacity:1}}
+#built-on[data-phase="exit"] .built__typing{will-change:transform,opacity}
+
+/* ---- breakpoints --------------------------------------------------------------------------- */
+@media (min-width:768px){
+  /* room to breathe in the pinned frame: ~40px under the header and above the bottom edge at
+     900px tall (the landing contract's --land stays the minimum); shrinks on short windows */
+  #built-on .built{padding-top:max(var(--land),calc(var(--header-h) + clamp(16px,9svh - 40px,44px)));
+    padding-bottom:clamp(18px,7svh - 18px,48px)}
+  #built-on .built__sky{margin-block:clamp(4px,3svh - 6px,22px)}
+  /* with JS the node buttons are the visible version and the timeline is for screen readers */
+  html.js #built-on .built__timeline{position:absolute !important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+    clip-path:inset(50%);white-space:nowrap;border:0}
+}
+@media (min-width:768px) and (max-height:760px){
+  #built-on .built__head{gap:10px}
+  #built-on .built__head h2{font-size:clamp(1.9rem,1rem + 2.4vw,2.9rem)}
+  #built-on .built__head .lead{font-size:var(--fs-body)}
+  #built-on .built__sky{min-height:260px;margin-block:clamp(4px,1.4svh,18px)}
+}
+/* short laptop windows (1366x768 with browser chrome is ~1366x650, down to ~900x600): head and link
+   on the left, the constellation on the right, so the stage keeps most of its size instead of shrinking
+   under the head (where the lowest node's label met the link). Without JS the sky has a fixed height
+   and the timeline shows, so it stays one column. */
+@media (min-width:900px) and (max-height:760px){
+  html.js #built-on .built{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:minmax(0,1fr) auto;
+    column-gap:clamp(20px,3vw,48px);padding-inline:max(var(--gutter),(100% - 1200px) / 2)}
+  html.js #built-on .built__head{grid-area:1 / 1;align-self:center;width:auto;margin:0}
+  html.js #built-on .built__head h2{max-width:none}
+  html.js #built-on .built__foot{grid-area:2 / 1;justify-content:flex-start;padding-inline:0}
+  html.js #built-on .built__sky{grid-area:1 / 2 / 3 / 3;min-height:0;margin:0;padding:0}
+}
+/* ---- no JS, desktop: the node buttons need the module (their cards open from JS), so they are
+   left out; the constellation stays as a picture (the static mini nodes the phone layout uses) and
+   the timeline is shown as the readable list: one row of five on wide screens, a column below that */
+@media (min-width:768px){
+  html:not(.js) #built-on .built__nodes{display:none}
+  html:not(.js) #built-on .built__minis{display:inline}
+  html:not(.js) #built-on .built__minis g > *{transform:scale(.7)}   /* about the node centre: disc ≈ the 56px buttons */
+  html:not(.js) #built-on .built__sky{flex:none;height:clamp(300px,54svh,520px)}
+  html:not(.js) #built-on .built__timeline{margin-block:clamp(8px,2svh,20px) clamp(28px,5svh,48px)}
+}
+@media (min-width:1100px){
+  html:not(.js) #built-on .built__timeline{grid-template-columns:repeat(5,minmax(0,1fr));column-gap:28px}
+  html:not(.js) #built-on .built__step{grid-template-columns:minmax(0,1fr);row-gap:12px;align-content:start}
+  html:not(.js) #built-on .built__step:not(:last-child)::before{left:56px;right:-16px;top:21.25px;bottom:auto;
+    border-left:0;border-top:1.5px dashed var(--on-ink-faint)}
+  html:not(.js) #built-on .built__step .built__disc{justify-self:start}
+}
+@media (max-width:767.98px){
+  #built-on .built__sky{flex:none;min-height:0;container-type:normal;display:block;padding:0;margin:14px 0 22px}
+  #built-on .built__stage{width:112vw;margin-left:calc(50% - 56vw)}
+  #built-on .built__nodes,#built-on .built__sat{display:none}
+  #built-on .built__minis{display:inline;opacity:clamp(0,(var(--enter,1) - .45) * 4,1)}
+  #built-on .built__ring{stroke-width:3;stroke-dasharray:3 17}
+  #built-on .built__spoke{stroke-width:2.6;opacity:.42}
+  #built-on .built__foot{justify-content:flex-start;margin-top:30px}
+  /* the bubble grows over the timeline: clear it before the outline starts moving */
+  #built-on .built__timeline{opacity:clamp(0,1 - var(--exit,0) * 5.5,1)}
+  #built-on .built__foot{opacity:clamp(0,1 - var(--exit,0) * 6,1)}
+}
+
+/* ---- reduced motion: static constellation, instant cards ----------------------------------- */
+html.reduced #built-on .built__card{transform:translate3d(0,-50%,0);transition:opacity .12s linear,visibility 0s linear .12s}
+html.reduced #built-on .built__node.is-open .built__card{transition-delay:0s}
+html.reduced #built-on .built__disc{transition:none}

@@ -1,0 +1,246 @@
+/* download: Take It Home (spec §7.11). A receipt prints out of the printer slot that support's exit
+   opened; the exit tears its stub off and a deep-ink floor rises into the footer.
+   Every scroll effect is a pure function of the engine's --enter / --exit (download.js only adds
+   the stepped paper feed --feedq, layout measurements and Pip's one-shots).
+   Layers inside .scene__cut: deep floor (z1) < receipt (.dl__feed, z2) < slot (z3) < Pip (z4). The floor
+   never rises past the tear line, so it only meets the falling stub, which drops in front of it. */
+
+#download{
+  --pad-b: max(var(--section-pad), calc(34svh - 67px));   /* room under the stub: it falls into it, the floor rises over it */
+  --feed-len: min(34svh, 320px);                           /* how much paper is still inside the slot at enter 0 */
+  --pip: 96px;
+  --pip-dx: -30px; --pip-dy: 12px; --pip-lean: 7deg;       /* walk to the stub, then tug it */
+  --pip-tug: calc(var(--rcw, 560px) * .1045 + 16px);       /* the stub's right end drops by w·sin 6° + 16px */
+  /* the floor's progress: ease-out cubic of exit a → 1. download.js measures a (--floor-a, about .36 to
+     .4) so the floor's top reaches Pip's feet exactly when the stub comes free at .5 and he hops: he
+     lands on it instead of standing on nothing, then rides it up to the tear line. download.js mirrors
+     this curve for the mobile bubble. */
+  --fx: clamp(0, (var(--exit, 0) - var(--floor-a, .5)) / (1 - var(--floor-a, .5)), 1);
+  --fs: calc(1 - (1 - var(--fx)) * (1 - var(--fx)) * (1 - var(--fx)));
+}
+#download .scene__content{padding-top:0; padding-bottom:var(--pad-b)}
+html.reduced #download,html:not(.js) #download{--pad-b:var(--section-pad)}
+
+/* ---- the stage: slot + receipt + Pip -------------------------------------------------------- */
+#download .dl__stage{position:relative; width:min(100% - 32px, 560px); margin-inline:auto;
+  /* the slot widens from support's width (--sk0, written by JS) to the receipt's, with a detent */
+  --w: clamp(0, var(--enter, 1) / .12, 1); --u: calc(var(--w) - 1);
+  --k: calc(var(--sk0, 1) + (1 - var(--sk0, 1)) * (1 + 1.8 * var(--u) * var(--u) * var(--u) + .8 * var(--u) * var(--u)));
+  --open: clamp(0, (var(--w) - .999) * 1000, 1)}
+
+#download .dl__overline{position:absolute; left:-24px; right:-24px; bottom:calc(100% + 22px); margin:0; text-align:center}
+/* reduced / no JS: nothing pins, so the label sits on support's brass plate */
+html.reduced #download .dl__overline,html:not(.js) #download .dl__overline{color:var(--on-plate-2)}
+
+/* the lower half of support's slot sits on the section's top edge; drawn whole, so the halves match */
+#download .dl__slot{position:absolute; z-index:3; top:-7px; left:50%; width:calc(100% + 24px);
+  transform:translateX(-50%) scaleX(var(--k))}
+
+/* the paper is clipped at the slot's centre line, and to the slot's mouth while it widens */
+#download .dl__feed{position:relative; z-index:2;
+  clip-path:inset(0 calc((100% + 24px) * (1 - var(--k)) / 2 - var(--open) * 64px) -100lvh)}
+
+/* the receipt: printed by the section's entry (stepped by JS as --feedq; CSS fallback from --enter) */
+#download .rc{position:relative; color:var(--fg);
+  --feed: var(--feedq, clamp(0, (var(--enter, 1) - .12) / .88, 1));
+  transform:translateY(calc((var(--feed) - 1) * var(--feed-len)));
+  transition:transform 90ms var(--ease-out)}
+#download .rc.is-jump{transition:none}   /* keyboard focus jumped past the feed (download.js) */
+html.reduced #download .rc,html:not(.js) #download .rc{transform:none; transition:none}
+
+#download .rc__main{position:relative;
+  filter:drop-shadow(0 2px 2px oklch(0.06 0.01 264 / .35)) drop-shadow(0 22px 30px oklch(0.06 0.01 264 / .45))}
+#download .rc__paper,#download .rc__stub{background-color:var(--paper);background-image:url("../../assets/paper-grain.png");
+  background-repeat:repeat;background-size:200px}
+#download .rc__paper{position:relative; padding:30px 28px 30px; font-family:var(--font-mono); font-size:15px; line-height:1.7;
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 6px),98.611% 100%,97.222% calc(100% - 6px),95.833% 100%,94.444% calc(100% - 6px),93.056% 100%,91.667% calc(100% - 6px),90.278% 100%,88.889% calc(100% - 6px),87.5% 100%,86.111% calc(100% - 6px),84.722% 100%,83.333% calc(100% - 6px),81.944% 100%,80.556% calc(100% - 6px),79.167% 100%,77.778% calc(100% - 6px),76.389% 100%,75% calc(100% - 6px),73.611% 100%,72.222% calc(100% - 6px),70.833% 100%,69.444% calc(100% - 6px),68.056% 100%,66.667% calc(100% - 6px),65.278% 100%,63.889% calc(100% - 6px),62.5% 100%,61.111% calc(100% - 6px),59.722% 100%,58.333% calc(100% - 6px),56.944% 100%,55.556% calc(100% - 6px),54.167% 100%,52.778% calc(100% - 6px),51.389% 100%,50% calc(100% - 6px),48.611% 100%,47.222% calc(100% - 6px),45.833% 100%,44.444% calc(100% - 6px),43.056% 100%,41.667% calc(100% - 6px),40.278% 100%,38.889% calc(100% - 6px),37.5% 100%,36.111% calc(100% - 6px),34.722% 100%,33.333% calc(100% - 6px),31.944% 100%,30.556% calc(100% - 6px),29.167% 100%,27.778% calc(100% - 6px),26.389% 100%,25% calc(100% - 6px),23.611% 100%,22.222% calc(100% - 6px),20.833% 100%,19.444% calc(100% - 6px),18.056% 100%,16.667% calc(100% - 6px),15.278% 100%,13.889% calc(100% - 6px),12.5% 100%,11.111% calc(100% - 6px),9.722% 100%,8.333% calc(100% - 6px),6.944% 100%,5.556% calc(100% - 6px),4.167% 100%,2.778% calc(100% - 6px),1.389% 100%,0 calc(100% - 6px));
+  /* half-circle notches at both ends of the perforation */
+  -webkit-mask:radial-gradient(circle at 0 calc(100% - 3px),#0000 6px,#000 6.5px) 0 0/51% 100% no-repeat,
+               radial-gradient(circle at 100% calc(100% - 3px),#0000 6px,#000 6.5px) 100% 0/51% 100% no-repeat;
+  mask:radial-gradient(circle at 0 calc(100% - 3px),#0000 6px,#000 6.5px) 0 0/51% 100% no-repeat,
+       radial-gradient(circle at 100% calc(100% - 3px),#0000 6px,#000 6.5px) 100% 0/51% 100% no-repeat}
+/* the perforation: one dashed line along the zigzag's midline, drawn on both pieces so it tears in two */
+#download .rc__paper::after,#download .rc__stub::before{content:"";position:absolute;left:12px;right:12px;height:1.5px;
+  background:repeating-linear-gradient(90deg,var(--fg) 0 5px,transparent 5px 10px);opacity:.32;pointer-events:none}
+#download .rc__paper::after{bottom:2.25px}
+#download .rc__stub::before{top:3.25px}
+
+/* header */
+#download .rc__head{display:grid; justify-items:center; gap:10px; padding-bottom:24px; text-align:center}
+#download .rc__brand{display:inline-flex; align-items:center; gap:8px; margin:0 0 6px}
+#download .rc__tile{width:24px; height:24px}
+#download .rc__brand .wordmark{font-size:17px; line-height:1}
+#download .rc__title{margin:0; max-width:15ch; font-size:2rem; line-height:1.06; letter-spacing:-.018em}
+#download .rc__sub{margin:0; max-width:32ch; font:400 15px/1.5 var(--font-sans); color:var(--fg-2)}
+
+/* primary action */
+#download .rc__cta{display:grid; gap:10px; padding-bottom:26px}
+#download .rc__primary{white-space:normal}
+#download .rc__micro,#download .rc__arm{margin:0; text-align:center; font:400 13.5px/1.5 var(--font-sans); color:var(--fg-2); text-wrap:balance}
+#download .rc__micro a,#download .rc__arm a{color:var(--accent-fg); font-weight:600; white-space:nowrap}
+#download .rc__micro a:hover,#download .rc__arm a:hover{color:var(--fg)}
+
+/* rules: printed dashes */
+#download .rc__rule{height:2px; margin:0 0 20px; border:0; background:repeating-linear-gradient(90deg,var(--fg) 0 7px,transparent 7px 13px); opacity:.28}
+#download .rc__h{margin:0 0 10px; text-align:center; font:650 12px/1.3 var(--font-sans); letter-spacing:.22em; text-transform:uppercase;
+  color:var(--fg-2); scroll-margin-top:calc(var(--header-h) + 40px)}
+
+/* platform lines */
+#download .pl{margin:0 0 22px; padding:0; list-style:none}
+#download .pl__row{position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  gap:8px 16px; padding:13px 0; border-top:1px dashed color-mix(in oklch,var(--fg) 16%,transparent)}
+#download .pl__row:first-child{border-top-color:transparent}
+#download .pl__label{margin:0; font-size:14px; line-height:1.55}
+#download .pl__label strong{font-weight:700; letter-spacing:-.01em}
+#download .dl-nw{white-space:nowrap}
+#download .pl__tag{display:block; width:max-content; max-width:100%; margin-top:7px; padding:3px 9px; border-radius:var(--r-pill);
+  background:color-mix(in oklch,var(--btn-bg) 26%,transparent); color:var(--on-brass); font:650 11px/1.3 var(--font-sans); letter-spacing:.04em}
+#download .pl__btn{font-size:14px}
+#download .pl__row--no{grid-template-columns:1fr}
+#download .pl__row--no .pl__tag{margin-top:0; background:color-mix(in oklch,var(--fg) 8%,transparent); color:var(--fg-2)}
+/* "looks like your system": a highlighter band with a brass bar at the paper's edge */
+#download .pl__row.is-yours{border-top-color:transparent}
+#download .pl__row.is-yours + .pl__row{border-top-color:transparent}
+#download .pl__row.is-yours::before{content:""; position:absolute; z-index:-1; inset:0 -28px; pointer-events:none;
+  background:linear-gradient(90deg,var(--btn-bg) 0 4px,color-mix(in oklch,var(--btn-bg) 15%,transparent) 4px 55%,color-mix(in oklch,var(--btn-bg) 6%,transparent))}
+#download .pl__row--no.is-yours::before{background:linear-gradient(90deg,color-mix(in oklch,var(--fg) 45%,transparent) 0 4px,color-mix(in oklch,var(--fg) 5%,transparent) 4px)}
+/* its button stays the ghost variant: solid brass is kept for the one primary action above */
+/* (a brass outline: mixing --btn-bg with the cool --line in oklch swung the hue through red to salmon) */
+#download .pl__row.is-yours .pl__btn{box-shadow:inset 0 0 0 1.5px color-mix(in oklch,var(--accent-fg) 80%,transparent)}
+
+/* dotted leaders (platform "not yet" lines and the cost lines) */
+#download .pl__leader,#download .cost__row{display:flex; align-items:baseline; gap:8px; margin:0}
+#download .pl__name{font-size:14px; font-weight:700}
+#download .pl__val{font-size:14px; color:var(--fg-2); white-space:nowrap}
+#download .pl__dots,#download .cost__row dt::after{content:""; flex:1 1 24px; min-width:18px; height:2px; align-self:baseline;
+  background:radial-gradient(circle,var(--fg) 0 .9px,transparent 1.2px) 0 50%/6px 2px repeat-x; opacity:.42}
+
+/* costs */
+#download .cost{display:grid; gap:1px; margin:0; font-size:15px}
+#download .cost__row dt{display:flex; flex:1; align-items:baseline; gap:8px; min-width:0}
+#download .cost__row dd{margin:0; white-space:nowrap; font-feature-settings:"tnum" 1; font-variant-numeric:tabular-nums}
+#download .cost__total{margin:14px 0 26px; padding-top:12px; border-top:3px double color-mix(in oklch,var(--fg) 34%,transparent)}
+#download .cost__line{display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:0 14px; margin:0;
+  font-size:20px; font-weight:700; line-height:1.4; letter-spacing:-.01em}
+#download .cost__tl{letter-spacing:.08em; text-transform:uppercase}
+#download .cost__tv{margin-left:auto; font-feature-settings:"tnum" 1; font-variant-numeric:tabular-nums}
+
+/* fine print */
+#download .rc__fine{display:grid; gap:9px; padding-bottom:24px; font:400 13px/1.55 var(--font-sans); color:var(--fg-2)}
+#download .rc__fine p{margin:0}
+#download .rc__howto summary{display:inline-flex; align-items:center; gap:4px; min-height:32px; color:var(--fg); font-weight:600;
+  cursor:pointer; list-style:none; border-radius:6px}
+#download .rc__howto summary::-webkit-details-marker{display:none}
+#download .rc__howto summary .ico{transition:rotate var(--d-2) var(--ease-out)}
+#download .rc__howto[open] summary .ico{rotate:90deg}
+#download .rc__howto summary:hover span{text-decoration:underline; text-underline-offset:.18em}
+#download .rc__howto-body{margin:2px 0 4px; padding:12px 14px; border-radius:10px; line-height:1.75;
+  background:color-mix(in oklch,var(--fg) 4.5%,transparent)}
+#download .rc__howto-body strong{color:var(--fg)}
+#download .rc__howto-body code{padding:1px 5px; border-radius:5px; background:var(--paper-card); box-shadow:inset 0 0 0 1px var(--line);
+  color:var(--fg); font-size:12px; overflow-wrap:anywhere}
+/* the meta line: a wrapping row of items, each carrying its trailing " · " so no line starts with one
+   (inline-block links are break opportunities on both sides, even next to a no-break space) */
+#download .rc__meta{display:flex; flex-wrap:wrap; align-items:baseline; font:500 12px/1.9 var(--font-mono); color:var(--fg-2)}
+#download .rc__mi{white-space:nowrap}
+#download .rc__mi:not(:last-child)::after{content:"\00a0·\00a0"; content:"\00a0·\00a0" / ""}
+#download .rc__meta a{display:inline-block; white-space:nowrap; line-height:24px; color:var(--fg); text-decoration-color:color-mix(in oklch,var(--fg) 35%,transparent)}
+#download .rc__meta a:hover{color:var(--accent-fg); text-decoration-color:currentColor}
+
+/* thanks, barcode */
+#download .rc__thanks{max-width:34ch; margin:0 auto 18px; text-align:center; font-size:13px; line-height:1.6; color:var(--fg-2)}
+#download .rc__code{position:relative; width:200px; height:40px; margin:0 auto 18px; color:var(--fg)}
+#download .rc__bars{display:block; width:100%; height:100%; fill:currentColor; opacity:.86}
+#download .rc__barkey{position:absolute; left:50%; top:50%; width:40px; height:40px; translate:-50% -50%}
+
+/* the stub: same zigzag vertex list as the paper's bottom edge, 1px of overlap so no seam shows */
+#download .rc__stubwrap{position:relative; margin-top:-7px; transform-origin:0 0;
+  /* tear: hinge at the left, the right end drops (.2 → .42), then the left lets go (.36 → .5) */
+  --r: clamp(0, (var(--exit, 0) - .2) / .22, 1);
+  --d: clamp(0, (var(--exit, 0) - .36) / .14, 1);
+  --f: clamp(0, (var(--exit, 0) - .5) / .5, 1);
+  translate:0 calc(16px * var(--d) + (70svh - 16px) * var(--f) * var(--f));
+  rotate:calc(6deg * var(--r) * (2 - var(--r)) + 14deg * var(--f));
+  opacity:calc(1 - clamp(0, (var(--exit, 0) - .74) / .24, 1));
+  filter:drop-shadow(0 8px 10px oklch(0.06 0.01 264 / calc(.45 * var(--r))))}
+#download .rc__stub{position:relative; display:grid; place-items:center; height:67px; padding:9px 22px 8px;
+  clip-path:polygon(0 0,1.389% 6px,2.778% 0,4.167% 6px,5.556% 0,6.944% 6px,8.333% 0,9.722% 6px,11.111% 0,12.5% 6px,13.889% 0,15.278% 6px,16.667% 0,18.056% 6px,19.444% 0,20.833% 6px,22.222% 0,23.611% 6px,25% 0,26.389% 6px,27.778% 0,29.167% 6px,30.556% 0,31.944% 6px,33.333% 0,34.722% 6px,36.111% 0,37.5% 6px,38.889% 0,40.278% 6px,41.667% 0,43.056% 6px,44.444% 0,45.833% 6px,47.222% 0,48.611% 6px,50% 0,51.389% 6px,52.778% 0,54.167% 6px,55.556% 0,56.944% 6px,58.333% 0,59.722% 6px,61.111% 0,62.5% 6px,63.889% 0,65.278% 6px,66.667% 0,68.056% 6px,69.444% 0,70.833% 6px,72.222% 0,73.611% 6px,75% 0,76.389% 6px,77.778% 0,79.167% 6px,80.556% 0,81.944% 6px,83.333% 0,84.722% 6px,86.111% 0,87.5% 6px,88.889% 0,90.278% 6px,91.667% 0,93.056% 6px,94.444% 0,95.833% 6px,97.222% 0,98.611% 6px,100% 0,100% 100%,98.611% calc(100% - 6px),97.222% 100%,95.833% calc(100% - 6px),94.444% 100%,93.056% calc(100% - 6px),91.667% 100%,90.278% calc(100% - 6px),88.889% 100%,87.5% calc(100% - 6px),86.111% 100%,84.722% calc(100% - 6px),83.333% 100%,81.944% calc(100% - 6px),80.556% 100%,79.167% calc(100% - 6px),77.778% 100%,76.389% calc(100% - 6px),75% 100%,73.611% calc(100% - 6px),72.222% 100%,70.833% calc(100% - 6px),69.444% 100%,68.056% calc(100% - 6px),66.667% 100%,65.278% calc(100% - 6px),63.889% 100%,62.5% calc(100% - 6px),61.111% 100%,59.722% calc(100% - 6px),58.333% 100%,56.944% calc(100% - 6px),55.556% 100%,54.167% calc(100% - 6px),52.778% 100%,51.389% calc(100% - 6px),50% 100%,48.611% calc(100% - 6px),47.222% 100%,45.833% calc(100% - 6px),44.444% 100%,43.056% calc(100% - 6px),41.667% 100%,40.278% calc(100% - 6px),38.889% 100%,37.5% calc(100% - 6px),36.111% 100%,34.722% calc(100% - 6px),33.333% 100%,31.944% calc(100% - 6px),30.556% 100%,29.167% calc(100% - 6px),27.778% 100%,26.389% calc(100% - 6px),25% 100%,23.611% calc(100% - 6px),22.222% 100%,20.833% calc(100% - 6px),19.444% 100%,18.056% calc(100% - 6px),16.667% 100%,15.278% calc(100% - 6px),13.889% 100%,12.5% calc(100% - 6px),11.111% 100%,9.722% calc(100% - 6px),8.333% 100%,6.944% calc(100% - 6px),5.556% 100%,4.167% calc(100% - 6px),2.778% 100%,1.389% calc(100% - 6px),0 100%);
+  -webkit-mask:radial-gradient(circle at 0 4px,#0000 6px,#000 6.5px) 0 0/51% 100% no-repeat,
+               radial-gradient(circle at 100% 4px,#0000 6px,#000 6.5px) 100% 0/51% 100% no-repeat;
+  mask:radial-gradient(circle at 0 4px,#0000 6px,#000 6.5px) 0 0/51% 100% no-repeat,
+       radial-gradient(circle at 100% 4px,#0000 6px,#000 6.5px) 100% 0/51% 100% no-repeat}
+#download .rc__stubtext{margin:0; text-align:center; font:500 12px/1.4 var(--font-mono); letter-spacing:.02em; color:var(--fg-2)}
+
+/* ---- Pip ------------------------------------------------------------------------------------- */
+#download .dl__pip{position:absolute; z-index:4; left:calc(100% + 14px); bottom:0; width:var(--pip); height:var(--pip); pointer-events:none}
+#download .dl__pip.is-empty{display:none}
+#download .dl__pipmove{position:relative; width:100%; height:100%; transform-origin:50% 100%;
+  --a1: clamp(0, var(--exit, 0) / .2, 1);
+  --a2: clamp(0, (var(--exit, 0) - .2) / .3, 1);
+  --b: calc(1 - clamp(0, (var(--exit, 0) - .5) / .12, 1));
+  /* vertically he follows the stub down through the tug and stays there after the hop, until the rising
+     floor reaches his feet; then he rides it up to the tear line. --floor-y: the floor's top relative to
+     his feet at rest (positive = below), --pip-lift0 and --floor-h are measured by download.js */
+  --pip-y: calc(var(--pip-dy) * var(--a1) + var(--pip-tug) * var(--a2));
+  --floor-y: calc(var(--pip-lift0, 200vh) - var(--floor-h, 0px) * var(--fs));
+  translate:calc(var(--pip-dx) * var(--a1) * var(--b)) min(var(--pip-y), var(--floor-y));
+  rotate:calc(var(--pip-lean) * var(--a2) * var(--b))}
+#download .dl__pipbox{width:100%; height:100%}
+#download .dl__pipbox > svg{display:block; width:100%; height:100%}
+/* wave: the static rotate is folded into the loop. Chromium drops an SVG element's `rotate` while a
+   `transform` animation runs on it, so characters.css's pose-wave (rotate + c-wave) renders arm-down.
+   Reduced/paused drop all .char animations, and there the static rotate works as it is. */
+html:not(.reduced):not(.paused) #download .char--pip.pose-wave .arm-r{rotate:none; animation:dl-wave .45s ease-in-out infinite alternate}
+@keyframes dl-wave{from{transform:rotate(-104deg)}to{transform:rotate(-74deg)}}
+
+/* speech bubble (decorative; repeats nothing important) */
+#download .dl__bubble{position:absolute; left:70%; bottom:90%; z-index:1; padding:8px 13px; border-radius:14px 14px 14px 4px;
+  background:var(--paper-card); color:var(--on-paper); font:600 14px/1.25 var(--font-sans); white-space:nowrap;
+  box-shadow:0 8px 24px oklch(0.05 0.01 264 / .45), inset 0 0 0 1px oklch(0.2 0.02 264 / .08);
+  opacity:0; scale:.6; translate:-6px 6px; transform-origin:0 100%; pointer-events:none;
+  transition:opacity 180ms var(--ease-out), scale 420ms var(--ease-spring), translate 420ms var(--ease-spring)}
+#download .dl__bubble:empty{display:none}
+#download .dl__bubble.is-in{opacity:1; scale:1; translate:none}
+html.reduced #download .dl__bubble{transition:none}
+
+/* ---- exit: the deep-ink floor (the footer's own surface, gradient aligned to the footer's top) ----- */
+#download .download__floor{position:absolute; z-index:1; left:0; right:0; bottom:calc(100svh - 100lvh);
+  height:calc(var(--floor-h, 34svh) + 100lvh - 100svh); pointer-events:none; visibility:hidden;
+  background:radial-gradient(460px 170px at 50% calc(100% + 150px - (100lvh - 100svh)),oklch(0.81 0.135 78 / .09),transparent),var(--deep);
+  transform:translateY(calc((1 - var(--fs)) * 100%))}
+#download[data-phase="exit"] .download__floor,#download[data-phase="post"] .download__floor{visibility:visible}
+html.reduced #download .download__floor,html:not(.js) #download .download__floor{display:none}
+#download[data-phase="exit"] :is(.rc__stubwrap,.dl__pipmove,.download__floor){will-change:transform}
+
+/* ---- small and mid screens ------------------------------------------------------------------ */
+/* Below 1080px there is no room right of Pip for the bubble (it ran off tablets' right edge), so it sits at his
+   left, low: once he stands on the tear line it fills the blank paper margin between the barcode (48px above
+   the tear) and the perforation, clear of the barcode and the P-key, in ink so it reads on paper. Its corner
+   tail points up to his face. download.js (same breakpoint) still hides it if a layout ever breaks that. */
+@media (max-width:1079.98px){
+  #download .dl__bubble{left:auto; right:calc(100% - 4px); bottom:calc(var(--pip) * .07 + 8px); padding:7px 12px;
+    border-radius:14px 4px 14px 14px; transform-origin:100% 0; translate:6px -6px;
+    background:var(--ink-800); color:var(--on-ink); box-shadow:inset 0 0 0 1px oklch(0.81 0.135 78 / .35), 0 8px 22px oklch(0.05 0.01 264 / .35)}
+}
+/* tablets in the desktop layout (768px to about 800px): keep Pip inside the viewport, even if he then
+   overlaps the receipt's edge a little */
+@media (min-width:768px) and (max-width:1079.98px){
+  #download .dl__pip{left:min(100% + 14px, 100% + (100vw - 100%) / 2 - var(--pip) - 12px)}
+}
+@media (max-width:767.98px){
+  #download{--pip:72px; --pip-dx:-8px; --pip-dy:-46px; --pip-lean:0deg}
+  #download .dl__stage{width:min(100% - 28px, 496px)}
+  #download .rc__paper{padding:26px 20px 30px}
+  #download .rc__title{font-size:1.75rem}
+  #download .pl__row{grid-template-columns:1fr; gap:10px}
+  #download .pl__btn{justify-self:start}
+  #download .pl__row.is-yours::before{inset:0 -20px}
+  #download .cost__line{font-size:18px}
+  /* Pip waits under the receipt, at its right */
+  #download .dl__pip{left:auto; right:0; bottom:auto; top:calc(100% + 16px)}
+}
+@media (max-width:379.98px){
+  #download .rc__paper{padding-inline:16px}
+  #download .pl__row.is-yours::before{inset:0 -16px}
+  #download .cost{font-size:14px}
+}

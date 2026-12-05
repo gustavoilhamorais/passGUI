@@ -1,0 +1,33 @@
+// how: "The Walk" (spec §7.3, copy.md ## how). Keys are prefixed with the section id.
+export default {
+  en: {
+    'how.overline': 'How it works',
+    'how.title': 'Four steps. Zero paperwork.',
+    'how.s1.title': 'Download and open it.',
+    'how.s1.body': 'No sign-up, no card. It just opens.',
+    'how.s2.title': 'It shows you the way.',
+    'how.s2.body': 'Missing a piece? It shows the exact command for your Linux, ready to copy.',
+    'how.s3.title': 'Make your safe, or bring yours.',
+    'how.s3.body': 'Starting fresh? It makes your key for you. Already use pass? Open your passwords, or copy them from your own server.',
+    'how.s3.aside': "When copying from a server, it checks that the connection is protected against future quantum computers, and shows how to turn that on if it isn't.",
+    'how.s4.title': "That's it.",
+    'how.s4.body': 'Find, copy, lock. Want every change remembered? Turn on history, and keep a copy where you choose.',
+    'how.steps_label': 'Steps',
+    'how.dot': 'Step {i} of 4',
+  },
+  pt: {
+    'how.overline': 'Como funciona',
+    'how.title': 'Quatro passos. Zero burocracia.',
+    'how.s1.title': 'Baixe e abra.',
+    'how.s1.body': 'Sem cadastro, sem cartão. É só abrir.',
+    'how.s2.title': 'Ele mostra o caminho.',
+    'how.s2.body': 'Faltou alguma peça? Ele mostra o comando exato pro seu Linux, pronto pra copiar.',
+    'how.s3.title': 'Crie seu cofre, ou traga o seu.',
+    'how.s3.body': 'Começando do zero? Ele cria sua chave pra você. Já usa o pass? Abra suas senhas ou traga tudo do seu próprio servidor.',
+    'how.s3.aside': 'Ao copiar de um servidor, ele confere se a conexão está protegida contra os computadores quânticos do futuro e mostra como ativar isso, se não estiver.',
+    'how.s4.title': 'Pronto.',
+    'how.s4.body': 'Busque, copie, tranque. Quer que ele lembre de cada mudança? Ligue o histórico e guarde uma cópia onde você escolher.',
+    'how.steps_label': 'Passos',
+    'how.dot': 'Passo {i} de 4',
+  },
+};

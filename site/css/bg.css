@@ -1,0 +1,92 @@
+/* bg.css: the shader canvas, its CSS underlay, and the static mood backgrounds (spec §5.6). Owner: shader.
+   Layers, back to front: #bg (fixed, z --z-bg) > .bg-underlay (mood gradients) > #bg-canvas (WebGL2).
+   html.gl     → WebGL runs; shader sections' .scene__bg is transparent so the canvas shows through.
+   html.no-gl  → no canvas; shader.js switches the underlay's mood classes on the same timeline.
+   html.reduced, no JS, html.no-shader (module failed) and the first paint before shader.js loads →
+   each shader section paints its own static mood on .scene__bg, so both sides of every boundary are
+   right without any runway. */
+
+#bg {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 100vw;
+  height: 100lvh;
+  z-index: var(--z-bg, -2);
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  background: oklch(0.148 0.012 264);
+}
+#bg-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
+  opacity: 0;
+  transition: opacity 400ms var(--ease-out, cubic-bezier(0.2, 0.7, 0.2, 1));
+}
+#bg.is-on #bg-canvas { opacity: 1; }
+.bg-underlay,
+.bg-underlay > * { position: absolute; inset: 0; }
+.bg-underlay__b { opacity: 0; }
+/* No-GL dissolves: light pours from the spotlights (flood) or ink spreads from the slot (slot). */
+.bg-underlay[data-shape="flood"] > .bg-underlay__b {
+  -webkit-mask-image: radial-gradient(150% 130% at 50% -10%, #000 calc(var(--mix, 0) * 118% - 14%), transparent calc(var(--mix, 0) * 118% + 2%));
+  mask-image: radial-gradient(150% 130% at 50% -10%, #000 calc(var(--mix, 0) * 118% - 14%), transparent calc(var(--mix, 0) * 118% + 2%));
+}
+.bg-underlay[data-shape="slot"] > .bg-underlay__b {
+  -webkit-mask-image: radial-gradient(130% 125% at 50% 108%, #000 calc(var(--mix, 0) * 118% - 14%), transparent calc(var(--mix, 0) * 118% + 2%));
+  mask-image: radial-gradient(130% 125% at 50% 108%, #000 calc(var(--mix, 0) * 118% - 14%), transparent calc(var(--mix, 0) * 118% + 2%));
+}
+/* Once the canvas has faded in it covers the underlay completely: stop painting it. */
+#bg.is-live .bg-underlay { visibility: hidden; }
+html.no-gl #bg-canvas { display: none; }
+html.reduced #bg,
+html:not(.js) #bg { display: none; }
+
+/* Mood gradients, shared by the underlay and the static section backgrounds. */
+.mood-warm,
+:is(html:not(.js), html.reduced, html.no-shader, html:not(.gl):not(.no-gl)) .scene[data-mood="warm"] > .scene__body > .scene__cut > .scene__bg {
+  background:
+    radial-gradient(60% 50% at 72% 42%, oklch(0.40 0.095 75 / .55), transparent 70%),
+    radial-gradient(80% 60% at 18% 85%, oklch(0.207 0.013 264), transparent 70%),
+    oklch(0.148 0.012 264);
+}
+.mood-ink,
+:is(html:not(.js), html.reduced, html.no-shader, html:not(.gl):not(.no-gl)) .scene[data-mood="ink"] > .scene__body > .scene__cut > .scene__bg {
+  background:
+    radial-gradient(70% 55% at 30% 30%, oklch(0.34 0.075 75 / .35), transparent 70%),
+    oklch(0.155 0.012 264);
+}
+.mood-gallery,
+:is(html:not(.js), html.reduced, html.no-shader, html:not(.gl):not(.no-gl)) .scene[data-mood="gallery"] > .scene__body > .scene__cut > .scene__bg {
+  background:
+    radial-gradient(22% 60% at 30% -5%, oklch(0.30 0.05 75 / .7), transparent 70%),
+    radial-gradient(22% 60% at 70% -5%, oklch(0.30 0.05 75 / .7), transparent 70%),
+    oklch(0.125 0.011 264);
+}
+.mood-brass,
+:is(html:not(.js), html.reduced, html.no-shader, html:not(.gl):not(.no-gl)) .scene[data-mood="brass"] > .scene__body > .scene__cut > .scene__bg {
+  background:
+    repeating-linear-gradient(90deg, oklch(1 0 0 / .045) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, oklch(0.86 0.11 84), oklch(0.78 0.13 76) 45%, oklch(0.70 0.13 68));
+}
+.mood-night,
+:is(html:not(.js), html.reduced, html.no-shader, html:not(.gl):not(.no-gl)) .scene[data-mood="night"] > .scene__body > .scene__cut > .scene__bg {
+  background:
+    radial-gradient(120% 50% at 50% 112%, oklch(0.30 0.07 70 / .6), transparent 60%),
+    oklch(0.12 0.011 264);
+}
+
+/* Shader running (or its underlay): shader sections let the fixed background show through. */
+:is(html.gl, html.no-gl):not(.reduced):not(.no-shader) .scene:is([data-mood="warm"], [data-mood="ink"], [data-mood="gallery"], [data-mood="brass"], [data-mood="night"]) > .scene__body > .scene__cut > .scene__bg {
+  background: transparent;
+}
+
+/* Paper sections are never drawn by the shader: always opaque paper + grain (§2.7). */
+.scene[data-mood="paper"] > .scene__body > .scene__cut > .scene__bg {
+  background: var(--paper, oklch(0.988 0.002 264)) url("../assets/paper-grain.png") repeat;
+  background-size: 200px;
+}

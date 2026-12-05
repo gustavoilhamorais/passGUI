@@ -1,0 +1,241 @@
+/* support: The Donor Wall (spec §7.10). Owner: support. Every selector is scoped under #support.
+   Layers: li (reveal-on-enter) > .sx (exit fade, a pure function of --exit) > tilt/hover. */
+
+#support .sp{padding-bottom:var(--section-pad)}
+
+/* ---- head: an editorial spread ----------------------------------------------------------- */
+#support .sp__head{display:grid;gap:16px 48px;margin-bottom:clamp(84px,6vw,88px)}
+#support .sp__title .overline{margin-bottom:14px}
+#support h2{max-width:15ch}
+#support .sp__sub{max-width:40ch;color:var(--fg-2)}
+@media (min-width:1024px){
+  #support .sp__head{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);align-items:end}
+  #support .sp__sub{padding-bottom:.35em}
+}
+
+/* ---- the wall ------------------------------------------------------------------------------ */
+#support .sp__wall{--wg:clamp(14px,1.6vw,20px);display:grid;gap:var(--wg);grid-template-columns:repeat(2,minmax(0,1fr))}
+#support .plq{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;
+  padding:clamp(22px,2.4vw,32px);border-radius:20px}
+#support .plq--dpwai,#support .plq--maint{grid-column:span 2}
+#support .plq--open{grid-column:span 2}
+@media (min-width:600px){#support .plq--open{grid-column:span 1}}
+@media (min-width:1024px){
+  #support .sp__wall{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #support .plq--dpwai{grid-column:1/3;grid-row:1/3}
+  #support .plq--maint{grid-column:3/5}
+}
+#support .plq:nth-child(2){--i:1}
+#support .plq:nth-child(3){--i:2}
+#support .plq:nth-child(4){--i:3}
+
+/* DPWAI: cream plate, olive inlay (their colours, spec §7.10) */
+#support .plq--dpwai{--fg:#2C1810;--fg-2:oklch(0.40 0.03 55);--focus:#2C1810;--olive:oklch(0.42 0.08 125);
+  background:#FAF8F5;color:var(--fg);padding:clamp(28px,3vw,40px);
+  box-shadow:var(--sh-paper),0 22px 44px -12px oklch(0.36 0.09 62 / .45)}
+#support .plq--dpwai::before{content:"";position:absolute;inset:8px;border:3px solid #7D9450;border-radius:13px;pointer-events:none}
+#support .dp__top{display:flex;align-items:center;gap:clamp(16px,2vw,24px)}
+#support .dp__logo{line-height:0;flex:none}
+#support .dp__logo img{width:auto;height:clamp(56px,5.4vw,72px)}
+#support .dp__id{min-width:0}
+#support .dp__role{font:600 var(--fs-overline)/1.3 var(--font-sans);letter-spacing:.14em;text-transform:uppercase;color:var(--olive)}
+#support .dp__desc{margin-top:6px;max-width:32ch;font-size:var(--fs-small);line-height:1.45;color:var(--fg-2)}
+#support .dp__motto{margin:auto 0 0;padding-top:clamp(32px,4vw,48px);width:100%}
+#support .dp__motto blockquote{margin:0}
+#support .dp__motto blockquote::before{content:"";display:block;width:44px;height:3px;border-radius:2px;background:#7D9450;margin-bottom:clamp(14px,1.6vw,20px)}
+#support .dp__motto p{font:600 clamp(2.15rem,1rem + 3.1vw,4rem)/1 var(--font-display);letter-spacing:-.022em;color:var(--fg);text-wrap:balance}
+#support .dp__foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;margin-top:clamp(14px,1.6vw,20px);
+  padding-top:14px;border-top:1px solid oklch(0.80 0.03 80)}
+#support .dp__gloss{font-size:var(--fs-small);color:var(--fg-2)}
+#support .dp__gloss:empty{display:none}
+#support .dp__link{display:inline-flex;margin-left:auto;min-height:24px;align-items:center;font-weight:600;font-size:var(--fs-small);color:var(--olive);text-underline-offset:.22em}
+
+/* Pip polishing the plaque's top-right corner */
+#support .plq__pip{--pip:96px;position:absolute;z-index:2;right:clamp(8px,1vw,14px);top:calc(var(--pip) * -.83);width:var(--pip);height:var(--pip);pointer-events:none}
+#support .plq__pip .char{position:absolute;inset:0;width:100%;height:100%}
+#support .plq__spark{position:absolute;width:16px;height:16px;fill:#FFF6DC;stroke:none;
+  animation:sp-tw 2.4s ease-in-out infinite both;transform-origin:center}
+#support .plq__spark:nth-child(1){left:-20px;top:50%;animation-delay:-.6s}
+#support .plq__spark:nth-child(2){left:-30px;top:78%;width:11px;height:11px;animation-delay:-1.5s}
+#support .plq__spark:nth-child(3){left:-4px;top:28%;width:10px;height:10px;animation-delay:-2.1s}
+@keyframes sp-tw{0%,100%{transform:scale(.25) rotate(0deg);opacity:0}45%{transform:scale(1) rotate(45deg);opacity:1}70%{opacity:.9}}
+html.paused #support .plq__spark,html.reduced #support .plq__spark{animation-play-state:paused}
+#support .plq__pip:not(.has-pip) .plq__spark{display:none}
+
+/* maintainer: an ink plate with brass engraving and four brass screws */
+#support .plq--maint{--fg:var(--on-ink);--fg-2:var(--on-ink-2);--muted:var(--on-ink-muted);--focus:var(--brass-fg-ink);
+  color:var(--fg);background:linear-gradient(165deg,var(--ink-750),var(--ink-850));
+  box-shadow:inset 0 0 0 1px oklch(0.81 0.135 78 / .5),0 22px 44px -14px oklch(0.30 0.07 60 / .55);
+  outline:1px solid oklch(0.81 0.135 78 / .32);outline-offset:-8px}
+#support .plq--maint::after,#support .plq--open::after{content:"";position:absolute;inset:14px;pointer-events:none;
+  --sc:radial-gradient(circle,#F0BC58 0 2px,#8A5D1A 2.6px 3.6px,transparent 4.1px);
+  background:var(--sc) 0 0/9px 9px no-repeat,var(--sc) 100% 0/9px 9px no-repeat,var(--sc) 0 100%/9px 9px no-repeat,var(--sc) 100% 100%/9px 9px no-repeat}
+#support .plq--maint::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:repeating-radial-gradient(circle at var(--sx,84%) 50%,oklch(0.81 0.135 78 / .2) 0 1px,transparent 1.6px 8px);
+  -webkit-mask:radial-gradient(circle at var(--sx,84%) 50%,#000 30px,transparent 150px);mask:radial-gradient(circle at var(--sx,84%) 50%,#000 30px,transparent 150px)}
+#support .mt__seal{position:absolute;left:var(--sx,84%);top:50%;width:76px;height:76px;translate:-50% -50%;
+  filter:drop-shadow(0 0 18px oklch(0.81 0.135 78 / .28)) drop-shadow(0 -1px 0 oklch(0 0 0 / .5))}
+#support .mt__role{color:var(--brass-fg-ink)}
+#support .mt__name{margin-top:10px;font:600 clamp(1.9rem,1.1rem + 1.7vw,2.6rem)/1.1 var(--font-display);letter-spacing:-.015em}
+#support .mt__handle{display:inline-flex;align-items:center;gap:12px;text-decoration:none;color:var(--brass-fg-ink)}
+#support .mt__handle .ico{width:22px;height:22px;opacity:.85}
+#support .mt__at{background:linear-gradient(100deg,#C98A2B 0%,#F0BC58 30%,#FFE3A3 44%,#F0BC58 58%,#C98A2B 100%) 0 0/260% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;animation:sp-glint 7s var(--ease-in-out) infinite}
+@keyframes sp-glint{0%,55%{background-position:100% 0}85%,100%{background-position:0 0}}
+html.paused #support .mt__at,html.reduced #support .mt__at{animation-play-state:paused}
+#support .mt__handle:hover .mt__at{text-decoration:underline;text-decoration-color:var(--brass-fg-ink);text-decoration-thickness:2px}
+#support .mt__contrib{display:inline-flex;align-items:center;gap:10px;margin-top:auto;padding-top:22px;min-height:24px;
+  color:var(--fg-2);font-size:var(--fs-small);font-weight:500;text-decoration:none}
+#support .mt__contrib:hover{color:var(--brass-fg-ink)}
+#support .mt__contrib .ico--sm{transition:translate var(--d-2) var(--ease-out)}
+#support .mt__contrib:hover .ico--sm{translate:3px 0}
+@media (min-width:1024px){#support .plq--maint{min-height:clamp(210px,17vw,236px)}}
+@media (max-width:599px){#support .plq--maint{--sx:calc(100% - 50px)}#support .plq--maint .mt__seal{top:52px;width:52px;height:52px}
+  #support .plq--maint::before{-webkit-mask:radial-gradient(circle at var(--sx) 52px,#000 20px,transparent 90px);mask:radial-gradient(circle at var(--sx) 52px,#000 20px,transparent 90px);
+    background:repeating-radial-gradient(circle at var(--sx) 52px,oklch(0.81 0.135 78 / .2) 0 1px,transparent 1.6px 7px)}}
+
+/* open spots: dashed outline, empty screw holes */
+#support .plq--open{border:2px dashed oklch(0.21 0.025 70 / .42);padding:clamp(20px,2vw,26px)}
+#support .plq--open::after{inset:12px;--sc:radial-gradient(circle,oklch(0.21 0.025 70 / .38) 0 2.6px,transparent 3.2px)}
+#support .op__title{font:600 clamp(1.2rem,1.05rem + .45vw,1.42rem)/1.18 var(--font-display);letter-spacing:-.01em;max-width:16ch}
+#support .op__btn{margin-top:auto}
+#support .plq--open:not(.plq--room) .op__title{margin-bottom:22px}
+#support .op__micro{margin-top:10px;font-size:14px;line-height:1.4;color:var(--fg)}
+#support .plq--room{justify-content:center;align-items:center;text-align:center;gap:14px;border-color:oklch(0.21 0.025 70 / .3)}
+#support .plq--room .op__title{color:var(--fg-2)}
+#support .op__plus{position:relative;width:34px;height:34px;border-radius:50%;border:1.5px dashed oklch(0.21 0.025 70 / .45)}
+#support .op__plus::before,#support .op__plus::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:1.5px;
+  border-radius:1px;background:oklch(0.21 0.025 70 / .55);translate:-50% -50%}
+#support .op__plus::after{rotate:90deg}
+@media (max-width:599px){#support .plq--room{flex-direction:row;padding-block:16px}}
+
+/* ---- CTA band: an engraved groove ---------------------------------------------------------- */
+#support .sp__cta{margin-top:clamp(28px,4vw,48px)}
+#support .sp__cta-in{display:flex;flex-wrap:wrap;align-items:center;gap:18px 32px;padding:clamp(22px,2.6vw,30px) 0;
+  border-block:1px solid oklch(0.45 0.09 64 / .55);box-shadow:inset 0 1px 0 oklch(1 0 0 / .28),0 1px 0 oklch(1 0 0 / .28)}
+#support .sp__btn{box-shadow:0 10px 24px -8px oklch(0.25 0.05 60 / .55)}
+#support .sp__btn .ico{transition:rotate var(--d-5) var(--ease-back),fill var(--d-2) var(--ease-out)}
+#support .sp__btn:is(:hover,:focus-visible) .ico:has(use[href="#i-star"]){rotate:72deg;fill:currentColor}
+html.reduced #support .sp__btn .ico{transition:none;rotate:none}
+#support .sp__cta-copy{display:grid;gap:10px;justify-items:start;flex:1 1 300px}
+#support .sp__micro{font-size:var(--fs-body);line-height:1.45;color:var(--fg);max-width:46ch}
+#support .sp__honest{display:inline-block;padding:7px 14px;border:1.5px dashed oklch(0.21 0.025 70 / .42);border-radius:12px;
+  font-size:14px;line-height:1.4;color:var(--fg-2)}
+@media (max-width:599px){#support .sp__btn{width:100%}}
+
+/* ---- punch cards ----------------------------------------------------------------------------- */
+#support .sp__free-title{margin:clamp(44px,6vw,72px) 0 clamp(18px,2vw,24px);color:var(--fg)}
+#support .sp__punch{display:grid;gap:clamp(12px,1.4vw,18px);grid-template-columns:repeat(2,minmax(0,1fr))}
+#support .pc:last-child{grid-column:span 2}
+@media (min-width:768px){
+  #support .sp__punch{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #support .pc{grid-column:span 2}
+  #support .pc:nth-child(n+4){grid-column:span 3}
+}
+@media (min-width:1024px){
+  #support .sp__punch{grid-template-columns:repeat(5,minmax(0,1fr))}
+  #support .pc,#support .pc:nth-child(n+4),#support .pc:last-child{grid-column:auto}
+}
+#support .pc:nth-child(2){--i:1;--r:1.1deg}
+#support .pc:nth-child(3){--i:2;--r:-.6deg}
+#support .pc:nth-child(4){--i:3;--r:1.4deg}
+#support .pc:nth-child(5){--i:4;--r:-1deg}
+#support .pc{--r:-1.4deg;display:flex}
+#support .pc__in{position:relative;flex:1;display:flex;rotate:var(--r);
+  filter:drop-shadow(0 1px 0 oklch(1 0 0 / .35)) drop-shadow(0 9px 12px oklch(0.32 0.08 60 / .3));
+  transition:rotate var(--d-3) var(--ease-out),translate var(--d-3) var(--ease-out)}
+#support .pc__in:hover,#support .pc__in:has(:focus-visible){rotate:0deg;translate:0 -4px}
+#support .pc__card{--fg:var(--on-paper);--fg-2:var(--on-paper-2);--focus:var(--on-brass);
+  position:relative;isolation:isolate;flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;
+  padding:18px 16px 20px 46px;border-radius:12px;color:var(--fg);text-align:left}
+/* the card's control covers the whole card: the title link (stretched by ::after), or for share an overlay
+   button that exists only with JS (support.js enables it). The line stays outside the link's text, so the
+   accessible name starts with what the card shows (2.5.3) and the line is the description. */
+#support a.pc__title{text-decoration:none}
+#support a.pc__title::after{content:"";position:absolute;inset:0;z-index:1;border-radius:12px}
+#support a.pc__title:focus-visible{outline:none}
+#support a.pc__title:focus-visible::after{outline:2px solid var(--focus);outline-offset:3px}
+#support .pc__hit{position:absolute;inset:0;z-index:1;border-radius:inherit}
+#support .pc__hit[disabled]{cursor:default}
+html:not(.js) #support .pc__hit{display:none}
+#support .pc__card::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  background:var(--paper) url(../../assets/paper-grain.png) repeat;background-size:200px;
+  -webkit-mask:radial-gradient(circle at 23px 30px,transparent 7px,#000 7.6px);mask:radial-gradient(circle at 23px 30px,transparent 7px,#000 7.6px)}
+#support .pc__card::after{content:"";position:absolute;left:46px;right:16px;top:50px;height:1px;background:oklch(0.80 0.14 76 / .55);z-index:-1}
+#support .pc__ico{width:24px;height:24px;color:var(--brass-fg-paper);margin-bottom:16px}
+#support .pc__title{font-weight:650;font-size:var(--fs-small);line-height:1.3;letter-spacing:-.005em;color:var(--fg);overflow-wrap:anywhere;text-wrap:balance}
+#support .pc__line{font-size:14px;line-height:1.4;color:var(--fg-2);overflow-wrap:break-word}
+#support .pc--share .pc__card{padding-bottom:54px}
+#support .pc__x{position:absolute;z-index:2;left:46px;bottom:14px;display:inline-flex;align-items:center;gap:7px;min-height:28px;
+  font-size:13px;font-weight:600;color:var(--brass-fg-paper);--focus:var(--on-brass);text-underline-offset:.2em}
+#support .pc__x .ico{width:14px;height:14px}
+
+/* the hole, the brass grommet a punch leaves, and its confetti */
+#support .pc__hole{position:absolute;left:16px;top:23px;width:14px;height:14px;border-radius:50%;
+  box-shadow:inset 0 1.5px 2px oklch(0.2 0.03 60 / .45)}
+#support .pc__hole::before{content:"";position:absolute;inset:1px;border-radius:50%;scale:0;
+  background:radial-gradient(circle at 36% 30%,#FFE3A3,#F0BC58 48%,#C98A2B);
+  box-shadow:0 0 0 1.5px var(--c-outline),inset 0 -1px 1px oklch(0.2 0.03 60 / .35);
+  transition:scale var(--d-2) var(--ease-out),opacity var(--d-2) var(--ease-out)}
+#support .pc__in:is(:hover,:has(:focus-visible)) .pc__hole::before{scale:.5;opacity:.5}
+#support .pc.is-punched .pc__hole::before{scale:1;opacity:1}
+#support .pc.is-burst .pc__hole::before{animation:sp-pop 300ms var(--ease-back) both}
+#support .pc__hole i{position:absolute;left:4px;top:5.5px;width:6px;height:3px;border-radius:1px;background:var(--brass-lo);opacity:0}
+#support .pc__hole i:nth-child(2n){background:var(--c-outline)}
+#support .pc__hole i:nth-child(3n){background:var(--ok-paper)}
+#support .pc__hole i:nth-child(1){--a:-10deg}#support .pc__hole i:nth-child(2){--a:50deg}#support .pc__hole i:nth-child(3){--a:110deg}
+#support .pc__hole i:nth-child(4){--a:170deg}#support .pc__hole i:nth-child(5){--a:230deg}#support .pc__hole i:nth-child(6){--a:290deg}
+#support .pc.is-burst .pc__hole i{animation:sp-conf 380ms var(--ease-out) both}
+@keyframes sp-pop{0%{scale:0}60%{scale:1.25}100%{scale:1}}
+@keyframes sp-conf{0%{opacity:1;transform:rotate(var(--a)) translateX(5px)}100%{opacity:0;transform:rotate(var(--a)) translateX(23px) rotate(140deg)}}
+html.reduced #support .pc__hole *,html.reduced #support .pc__hole::before{animation:none !important;transition:none}
+
+/* ---- exit: the printer slot (pure functions of --exit) -------------------------------------- */
+/* content fades and rises 24px by t .3, in order of distance from the slot (where the ink starts) */
+#support .sx{--p:clamp(0,calc((var(--exit,0) - var(--a,0)) / var(--w,.14)),1);opacity:calc(1 - var(--p));
+  transform:translateY(calc((1 - (1 - var(--p)) * (1 - var(--p))) * -24px))}
+#support .pc .sx{--a:.05;--w:.12}
+#support .pc:nth-child(2) .sx,#support .pc:nth-child(4) .sx{--a:.025}
+#support .pc:nth-child(3) .sx{--a:0}
+#support .sp__freehead{--a:.08}
+#support .sp__cta{--a:.1}
+#support .sp__wall{--a:.13}
+#support .sp__head{--a:.16}
+@media (max-width:767px){
+  #support .pc .sx,#support .pc:nth-child(3) .sx{--a:.04}
+  #support .pc:nth-child(-n+2) .sx{--a:.07}
+  #support .pc:last-child .sx{--a:0}
+}
+#support[data-phase="exit"] .sx{will-change:opacity,transform}
+
+/* the slot: grows from width 0 with a small detent, centred on the section's bottom edge (half visible) */
+#support .sp__slot{position:absolute;left:50%;bottom:-7px;width:min(60vw,520px);height:14px;
+  --s:clamp(0,calc(var(--exit,0) / .25),1);--u:calc(var(--s) - 1);opacity:clamp(0,calc(var(--exit,0) * 60),1);
+  transform:translateX(-50%) scaleX(calc(1 + 1.8 * var(--u) * var(--u) * var(--u) + .8 * var(--u) * var(--u)))}
+#support .sp__slot .slot{position:relative;width:100%;overflow:visible}
+/* a glint runs along the brass lip once the slot is open */
+#support .sp__slot .slot::after{content:"";position:absolute;left:0;top:-4px;width:18%;height:6px;border-radius:3px;
+  background:radial-gradient(closest-side,#FFF4D6,oklch(0.86 0.12 82 / .6) 45%,transparent);
+  --g:clamp(0,calc((var(--exit,0) - .2) / .32),1);opacity:calc(4 * var(--g) * (1 - var(--g)));transform:translateX(calc(var(--g) * 455%))}
+#support[data-phase="exit"] .sp__slot{will-change:transform}
+
+/* no shader at all (or not loaded yet): the warm mood spreads from the slot in CSS instead */
+#support .sp__ink{position:absolute;inset:0;display:none;--m:clamp(0,calc((var(--exit,0) - .08) / .92),1);
+  -webkit-mask-image:radial-gradient(130% 125% at 50% 108%,#000 calc(var(--m) * 118% - 14%),transparent calc(var(--m) * 118% + 2%));
+  mask-image:radial-gradient(130% 125% at 50% 108%,#000 calc(var(--m) * 118% - 14%),transparent calc(var(--m) * 118% + 2%))}
+html.no-shader #support .sp__ink,html.js:not(.gl):not(.no-gl) #support .sp__ink{display:block}
+
+/* reduced motion and no JS: no exit, but the slot still sits on the boundary (download draws the lower half) */
+#support .sp__rest{display:none;position:absolute;z-index:1;left:50%;bottom:-7px;translate:-50% 0}
+html.reduced #support .sp__rest,html:not(.js) #support .sp__rest{display:block}
+
+/* ---- breakpoints ---------------------------------------------------------------------------- */
+@media (max-width:767px){
+  #support .plq__pip{--pip:72px;right:10px}
+  #support .plq--dpwai{padding:28px 24px}
+  /* narrow cards: the hole shares the icon row, the text takes the full width */
+  #support .pc__card{padding:18px 14px 18px 16px}
+  #support .pc__ico{margin-left:26px}
+  #support .pc__card::after{left:16px;right:14px}
+  #support .pc__x{left:16px}
+}
