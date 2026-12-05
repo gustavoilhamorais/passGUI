@@ -445,8 +445,22 @@ impl Drop for Probe {
     }
 }
 
+/// On macOS the "keyring" is the login Keychain, where `passgui-pinentry` keeps passphrases for
+/// Touch ID.
+#[cfg(target_os = "macos")]
+mod keyring {
+    pub fn holds_any(keygrips: &[String]) -> bool {
+        crate::keychain::holds_any(keygrips)
+    }
+
+    pub fn delete(keygrips: &[String]) -> Result<(), String> {
+        crate::keychain::delete_all(keygrips)
+    }
+}
+
 /// The passphrases GnuPG's pinentry saved in the desktop keyring, over the Secret Service D-Bus
 /// API (GNOME Keyring, KWallet, KeePassXC).
+#[cfg(not(target_os = "macos"))]
 mod keyring {
     use std::collections::HashMap;
     use std::time::Duration;

@@ -74,6 +74,21 @@ open dist/passGUI.app
 - The bundle is ad-hoc signed. Set `SIGN_IDENTITY="Developer ID Application: …"` to sign it for distribution; until it is notarized, other Macs open it with right-click → Open.
 - The menu-bar icon is a template image, so it follows light and dark menu bars. Click it to open passGUI; right-click (or Control-click) for the menu.
 
+### Touch ID
+
+`passGUI.app` ships `passgui-pinentry`, a pinentry for gpg-agent that unlocks your GPG key with Touch ID. Every GPG client benefits, not only passGUI: `pass show` in a terminal, an AI agent driving `pass`, git commit signing.
+
+```bash
+echo "pinentry-program /Applications/passGUI.app/Contents/MacOS/passgui-pinentry" >> ~/.gnupg/gpg-agent.conf
+gpgconf --kill gpg-agent
+```
+
+- The first time a key is needed, it asks for the passphrase through pinentry-mac (`brew install pinentry-mac`; `PASSGUI_PINENTRY_FALLBACK` points elsewhere) and saves it in your login Keychain under "passGUI GnuPG passphrase".
+- After that, whenever gpg-agent needs the key again, the system Touch ID sheet appears (or your Mac's password, on Macs without Touch ID). Cancelling it falls back to typing the passphrase.
+- A wrong saved passphrase (you changed it) is forgotten at the first "Bad passphrase" and replaced by the one you type.
+- passGUI shows "Touch ID unlocks this vault" in the sidebar; "Ask for the passphrase instead" deletes the Keychain copy and turns off gpg-agent's external cache, which also turns Touch ID off.
+- Touch ID is the gate in `passgui-pinentry`; the Keychain item is readable without a prompt only by the `passgui-pinentry` build that saved it (any other program, or a rebuilt one, gets the Keychain's own "allow access" prompt).
+
 ## Packaging (`.deb` and `.AppImage`)
 
 ```bash

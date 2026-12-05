@@ -35,17 +35,20 @@ if [[ "${UNIVERSAL:-0}" == "1" ]]; then
     echo "==> Building release binary for $t (version $VERSION)..."
     cargo build --release --target "$t"
   done
-  BIN="$ROOT_DIR/target/universal/passgui"
-  mkdir -p "$(dirname "$BIN")"
-  lipo -create -output "$BIN" \
-    "$ROOT_DIR/target/aarch64-apple-darwin/release/passgui" \
-    "$ROOT_DIR/target/x86_64-apple-darwin/release/passgui"
+  BIN_DIR="$ROOT_DIR/target/universal"
+  mkdir -p "$BIN_DIR"
+  for b in passgui passgui-pinentry; do
+    lipo -create -output "$BIN_DIR/$b" \
+      "$ROOT_DIR/target/aarch64-apple-darwin/release/$b" \
+      "$ROOT_DIR/target/x86_64-apple-darwin/release/$b"
+  done
 else
   ARCH="$(uname -m)"
   echo "==> Building release binary ($ARCH, version $VERSION)..."
   cargo build --release
-  BIN="$ROOT_DIR/target/release/passgui"
+  BIN_DIR="$ROOT_DIR/target/release"
 fi
+BIN="$BIN_DIR/passgui"
 
 rm -rf "$STAGE_DIR" "$APP_DIR"
 mkdir -p "$STAGE_DIR" "$DIST_DIR" "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
@@ -55,6 +58,8 @@ echo "==> Rendering app icon..."
 iconutil -c icns -o "$APP_DIR/Contents/Resources/passgui.icns" "$STAGE_DIR/passgui.iconset"
 
 install -m 0755 "$BIN" "$APP_DIR/Contents/MacOS/passgui"
+# gpg-agent's Touch ID pinentry (README, "Touch ID").
+install -m 0755 "$BIN_DIR/passgui-pinentry" "$APP_DIR/Contents/MacOS/passgui-pinentry"
 install -m 0644 "$ROOT_DIR/LICENSE" "$APP_DIR/Contents/Resources/LICENSE"
 
 cat > "$APP_DIR/Contents/Info.plist" <<EOF
@@ -87,6 +92,7 @@ SIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
 if [[ "$SIGN_IDENTITY" != "-" ]]; then
   SIGN_ARGS+=(--options runtime --timestamp)
 fi
+codesign "${SIGN_ARGS[@]}" "$APP_DIR/Contents/MacOS/passgui-pinentry"
 codesign "${SIGN_ARGS[@]}" "$APP_DIR"
 codesign --verify --strict "$APP_DIR"
 
