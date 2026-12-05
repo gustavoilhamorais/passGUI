@@ -1,6 +1,6 @@
 [package]
 name = "passgui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Unlicense"
 description = "Ultra-lightweight native GUI for the standard unix pass CLI password manager, built with Rune"
