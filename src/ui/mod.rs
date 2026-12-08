@@ -109,14 +109,16 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         if layout != Layout::Wide && s.sidebar_open {
             root = root.child(sidebar::sidebar_drawer(s, p));
         }
-        if let Some(toast) = toast_layer(s, p) {
-            root = root.child(toast);
-        }
         if let Some(overlay) = modals::modal_overlay(s, p, (window_w, window_h)) {
             root = root.child(overlay);
         }
         if let Some(prompt) = modals::passkey_prompt_overlay(s, p, (window_w, window_h)) {
             root = root.child(prompt);
+        }
+        // Over any dialog, so what Settings' import, export or index rebuild reports is seen
+        // while Settings stays open. The toast is inert: it never takes a dialog's clicks.
+        if let Some(toast) = toast_layer(s, p) {
+            root = root.child(toast);
         }
     }
     let mut splash = splash::splash_layer(s, p);

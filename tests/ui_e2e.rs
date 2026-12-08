@@ -194,6 +194,43 @@ fn modal_blocks_pointer_input_to_the_ui_behind_it() {
     assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
 }
 
+/// Settings → Passkeys → Import asks for a file, and a file it can't import says why on top of
+/// the Settings dialog, which stays open, not under its backdrop where nobody sees it.
+#[test]
+fn settings_import_shows_its_error_above_the_dialog() {
+    let mut rt = runtime_sized(AppState::demo(true), (1080.0, 1600.0));
+    tap(&mut rt, "open-settings-btn");
+    tap(&mut rt, "settings-passkeys-import-btn");
+    let (kind, options) = rt.file_dialog().expect("Import asks for a file");
+    assert_eq!(kind, rune::FileDialogKind::Open);
+    assert_eq!(options.title, "Import passkeys");
+
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("bitwarden_encrypted_export.json");
+    std::fs::write(
+        &file,
+        r#"{"encrypted": true, "passwordProtected": true, "data": "x"}"#,
+    )
+    .unwrap();
+    rt.resolve_file_dialog(Some(file)).unwrap();
+    rt.frame(1.0 / 60.0);
+
+    let toast = rt.state.toast.as_ref().expect("an error toast");
+    assert!(toast.is_error && toast.message.contains("encrypted"));
+    assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+    let (r, _) = rt.presented("status-toast").expect("the toast is drawn");
+    let keys: Vec<String> = rt
+        .elements_at(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+        .iter()
+        .filter_map(|p| p.key().map(str::to_owned))
+        .collect();
+    let at = |k: &str| keys.iter().position(|x| x == k);
+    assert!(
+        at("status-toast").unwrap() < at("modal-backdrop").expect("the backdrop is under it"),
+        "the toast is drawn under the dialog's backdrop: {keys:?}"
+    );
+}
+
 /// In a window too short for the whole Settings card, the card still fits on screen (its body
 /// scrolls) so the close and Done buttons stay reachable.
 #[test]
