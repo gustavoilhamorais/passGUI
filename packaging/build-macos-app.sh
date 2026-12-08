@@ -37,7 +37,7 @@ if [[ "${UNIVERSAL:-0}" == "1" ]]; then
   done
   BIN_DIR="$ROOT_DIR/target/universal"
   mkdir -p "$BIN_DIR"
-  for b in passgui passgui-pinentry; do
+  for b in passgui passgui-pinentry passgui-native-host; do
     lipo -create -output "$BIN_DIR/$b" \
       "$ROOT_DIR/target/aarch64-apple-darwin/release/$b" \
       "$ROOT_DIR/target/x86_64-apple-darwin/release/$b"
@@ -60,6 +60,8 @@ iconutil -c icns -o "$APP_DIR/Contents/Resources/passgui.icns" "$STAGE_DIR/passg
 install -m 0755 "$BIN" "$APP_DIR/Contents/MacOS/passgui"
 # gpg-agent's Touch ID pinentry (README, "Touch ID").
 install -m 0755 "$BIN_DIR/passgui-pinentry" "$APP_DIR/Contents/MacOS/passgui-pinentry"
+# What browsers start for passGUI's extension (README, "Browser extension").
+install -m 0755 "$BIN_DIR/passgui-native-host" "$APP_DIR/Contents/MacOS/passgui-native-host"
 install -m 0644 "$ROOT_DIR/LICENSE" "$APP_DIR/Contents/Resources/LICENSE"
 
 cat > "$APP_DIR/Contents/Info.plist" <<EOF
@@ -93,6 +95,7 @@ if [[ "$SIGN_IDENTITY" != "-" ]]; then
   SIGN_ARGS+=(--options runtime --timestamp)
 fi
 codesign "${SIGN_ARGS[@]}" "$APP_DIR/Contents/MacOS/passgui-pinentry"
+codesign "${SIGN_ARGS[@]}" "$APP_DIR/Contents/MacOS/passgui-native-host"
 codesign "${SIGN_ARGS[@]}" "$APP_DIR"
 codesign --verify --strict "$APP_DIR"
 

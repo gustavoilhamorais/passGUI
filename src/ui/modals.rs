@@ -1,16 +1,20 @@
 use crate::app_state::{
     AppState, EditorModal, GeneratorModal, GeneratorMode, KeyringModal, ModalState, RenameModal,
+    RenamePasskeyModal,
 };
+use crate::browser::requests::{CreateTarget, PromptKind};
 use crate::config::ThemeMode;
 use crate::generator::{assess_strength, generate_password};
+use crate::passkey::origin::registrable_domain;
+use crate::transfer::{ImportPreview, ImportTarget};
 use crate::ui::glyphs;
 use crate::ui::kit::{self, RADIUS, RADIUS_LG, RADIUS_SM, RADIUS_XL, Tone};
 use crate::ui::theme::{Palette, font};
 use crate::unlock::UnlockMode;
 use crate::worker::WorkerRequest;
 use rune::{
-    Beat, Color, Cursor, Easing, El, Icon, MotionIntent, ScrollSpec, Sequence, TextEdit,
-    Transition, col, el, icon, row, text, text_input,
+    Beat, Color, Cursor, Easing, El, FileDialogOptions, Icon, MotionIntent, ScrollSpec, Sequence,
+    TextEdit, Transition, col, el, icon, row, text, text_input,
 };
 
 /// Clear space kept around a modal card in a small window.
@@ -41,6 +45,10 @@ pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32))
         ModalState::Rename(ren) => rename_modal(ren, p),
         ModalState::Settings => settings_modal(s, p),
         ModalState::Keyring(m) => keyring_modal(m, p),
+        ModalState::RenamePasskey(m) => rename_passkey_modal(m, p),
+        ModalState::ConfirmDeletePasskey { path } => confirm_delete_passkey_modal(path, p),
+        ModalState::ImportPasskeys(preview) => import_passkeys_modal(preview, p),
+        ModalState::ExportPasskeys { single } => export_passkeys_modal(s, single.as_deref(), p),
     };
 
     Some(
@@ -71,6 +79,34 @@ fn shell(
     body: El,
     footer: El,
     p: Palette,
+) -> El {
+    shell_closing(
+        key,
+        (glyph, glyph_fg, glyph_bg),
+        title,
+        subtitle,
+        width,
+        header_extra,
+        body,
+        footer,
+        p,
+        |s| s.modal = None,
+    )
+}
+
+/// [`shell`] whose close button and Escape run `on_close`.
+#[allow(clippy::too_many_arguments)]
+fn shell_closing(
+    key: &'static str,
+    (glyph, glyph_fg, glyph_bg): (&'static Icon, Color, Color),
+    title: &str,
+    subtitle: Option<&str>,
+    width: f32,
+    header_extra: Option<El>,
+    body: El,
+    footer: El,
+    p: Palette,
+    on_close: fn(&mut AppState),
 ) -> El {
     let mut titles = col().grow(1.0).min_w(0.0).gap(2.0).child(
         text(title.to_owned())
@@ -106,7 +142,7 @@ fn shell(
     }
     header = header.child(
         kit::icon_button_sized(format!("{key}-x"), &glyphs::CLOSE, "Close", 28.0, p)
-            .on_press(|s: &mut AppState| s.modal = None),
+            .on_press(on_close),
     );
 
     col()
@@ -116,7 +152,7 @@ fn shell(
         // Everything outside the card is inert while it is up: presses on the backdrop (or
         // anywhere the card doesn't handle) never reach the panes behind it. Escape closes it;
         // an outside press doesn't, so a half-filled form isn't lost to a stray click.
-        .modal(false, |s: &mut AppState| s.modal = None)
+        .modal(false, on_close)
         .w(width)
         .radius(RADIUS_XL)
         .fill(p.modal_bg)
@@ -988,6 +1024,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                     },
                 )),
         );
+    let body = body.child(browser_block(s, p)).child(passkeys_block(s, p));
 
     shell(
         "settings-modal",
@@ -1132,6 +1169,434 @@ fn keyring_modal(m: &KeyringModal, p: Palette) -> El {
 }
 
 /// Settings' warning that the desktop keyring unlocks the vault.
+/// A card with a glyph, a line of status and a caption, and controls on the right.
+fn status_card(
+    key: &'static str,
+    glyph: &'static Icon,
+    status: &str,
+    caption: &str,
+    controls: El,
+    p: Palette,
+) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .padding(12.0)
+        .gap(12.0)
+        .center_y()
+        .radius(RADIUS_LG)
+        .fill(p.input_bg)
+        .border(1.0, p.border_subtle)
+        .child(
+            el().size(32.0, 32.0)
+                .radius(RADIUS)
+                .center()
+                .fill(p.accent_soft)
+                .child(icon(glyph, 16.0).color(p.accent_fg)),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(status.to_owned())
+                        .font(font::BODY_STRONG)
+                        .color(p.text)
+                        .wrap(),
+                )
+                .child(
+                    text(caption.to_owned())
+                        .font(font::CAPTION)
+                        .color(p.text_muted)
+                        .wrap(),
+                ),
+        )
+        .child(controls)
+}
+
+/// Settings → Browser integration: which browsers may start passGUI's extension host.
+fn browser_block(s: &AppState, p: Palette) -> El {
+    let setup = &s.browser_setup;
+    let status = if !setup.registered.is_empty() {
+        format!("Set up for {}", setup.registered.join(", "))
+    } else if setup.detected.is_empty() {
+        "No supported browser found".to_owned()
+    } else {
+        format!("Not set up · found {}", setup.detected.join(", "))
+    };
+    let caption = if !setup.host_installed {
+        "passgui-native-host isn't installed next to passGUI. Install passGUI from its package, or \
+         build it with cargo."
+    } else if setup.registered.is_empty() {
+        "Install, then add passGUI's extension to the browser (see the README)."
+    } else {
+        "Passkeys and logins reach the browser through passGUI's extension. Install again after \
+         moving passGUI."
+    };
+    let mut controls = row().gap(6.0).center_y();
+    if setup.host_installed && !setup.detected.is_empty() {
+        let label = if setup.registered.is_empty() {
+            "Install"
+        } else {
+            "Reinstall"
+        };
+        controls = controls.child(
+            kit::button(
+                "settings-browser-install-btn",
+                label,
+                None,
+                Tone::Secondary,
+                p,
+            )
+            .label("Let browsers reach passGUI")
+            .on_press(|s: &mut AppState| s.install_browser_hosts()),
+        );
+    }
+    if !setup.registered.is_empty() {
+        controls = controls.child(
+            kit::button(
+                "settings-browser-remove-btn",
+                "Remove",
+                None,
+                Tone::Ghost,
+                p,
+            )
+            .label("Stop browsers reaching passGUI")
+            .on_press(|s: &mut AppState| s.uninstall_browser_hosts()),
+        );
+    }
+    setting_block(
+        "Browser integration",
+        "Chrome, Chromium, Brave, Edge, Vivaldi and Firefox",
+        status_card(
+            "settings-browser-card",
+            &glyphs::GLOBE,
+            &status,
+            caption,
+            controls,
+            p,
+        ),
+        p,
+    )
+}
+
+/// Settings → Passkeys: import, export, and rebuilding the site index.
+fn passkeys_block(s: &AppState, p: Palette) -> El {
+    let known = s.passkey_paths().len();
+    let status = match s.passkey_job {
+        Some(job) => job.to_owned(),
+        None if known == 1 => "1 passkey in this vault".to_owned(),
+        None => format!("{known} passkeys in this vault"),
+    };
+    let caption = "Counted from what passGUI has opened. Rebuild the index to find passkeys added \
+                   on another computer; it decrypts every entry once.";
+    let controls = if s.passkey_job.is_some() {
+        row()
+    } else {
+        row()
+            .gap(6.0)
+            .center_y()
+            .child(
+                kit::button(
+                    "settings-passkeys-import-btn",
+                    "Import…",
+                    Some(&glyphs::PULL),
+                    Tone::Secondary,
+                    p,
+                )
+                .label("Import passkeys from Bitwarden, KeePassXC or a CXF file")
+                .on_press_tx(|_s: &mut AppState, tx| {
+                    let options = FileDialogOptions {
+                        title: "Import passkeys".into(),
+                        ..FileDialogOptions::new()
+                    }
+                    .filter("Bitwarden, KeePassXC or CXF export", &["json", "passkey"])
+                    .add_to_recent(false);
+                    tx.open_file(options, |s: &mut AppState, result, _tx| match result {
+                        Ok(Some(path)) => s.open_import_file(&path),
+                        Ok(None) => {}
+                        Err(e) => s.set_toast(format!("No file dialog: {e}"), true),
+                    });
+                }),
+            )
+            .child(
+                kit::button(
+                    "settings-passkeys-export-btn",
+                    "Export…",
+                    Some(&glyphs::PUSH),
+                    Tone::Secondary,
+                    p,
+                )
+                .label("Export passkeys to a file")
+                .on_press(|s: &mut AppState| {
+                    s.modal = Some(ModalState::ExportPasskeys { single: None })
+                }),
+            )
+            .child(
+                kit::icon_button(
+                    "settings-passkeys-rebuild-btn",
+                    &glyphs::REFRESH,
+                    "Rebuild index",
+                    p,
+                )
+                .on_press(|s: &mut AppState| s.rebuild_site_index()),
+            )
+    };
+    setting_block(
+        "Passkeys",
+        "Move passkeys between passGUI and other password managers",
+        status_card(
+            "settings-passkeys-card",
+            &glyphs::SHIELD,
+            &status,
+            caption,
+            controls,
+            p,
+        ),
+        p,
+    )
+}
+
+/// Closing an import or export opened from Settings goes back to Settings.
+fn back_to_settings(s: &mut AppState) {
+    s.modal = match s.modal {
+        Some(ModalState::ImportPasskeys(_)) | Some(ModalState::ExportPasskeys { single: None }) => {
+            Some(ModalState::Settings)
+        }
+        _ => None,
+    };
+}
+
+fn import_passkeys_modal(pv: &ImportPreview, p: Palette) -> El {
+    let n = pv.importable();
+    let mut list = col().w_full().gap(6.0);
+    for (i, item) in pv.items.iter().enumerate() {
+        let pk = &item.found.passkey;
+        let who = match &pk.user_name {
+            Some(user) => format!("{user} · {}", pk.rp_id),
+            None => pk.rp_id.clone(),
+        };
+        let (place, place_color) = match (&item.duplicate_of, &item.target) {
+            (Some(path), _) => (
+                format!("Already in passGUI ({path}): skipped"),
+                p.text_faint,
+            ),
+            (None, ImportTarget::Attach(path)) => (format!("Added to {path}"), p.text_muted),
+            (None, ImportTarget::NewEntry(path)) => (format!("New entry {path}"), p.text_muted),
+        };
+        let mut info = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(1.0)
+            .child(text(who).font(font::BODY_STRONG).color(p.text).truncate())
+            .child(
+                text(place)
+                    .font(font::CAPTION)
+                    .color(place_color)
+                    .truncate(),
+            );
+        if let Some(warning) = &item.found.warning {
+            info = info.child(
+                text(warning.clone())
+                    .font(font::CAPTION)
+                    .color(p.warning)
+                    .wrap(),
+            );
+        }
+        list = list.child(
+            row()
+                .key(format!("import-passkey-{i}"))
+                .w_full()
+                .px(12.0)
+                .py(9.0)
+                .gap(10.0)
+                .center_y()
+                .radius(RADIUS)
+                .fill(p.input_bg)
+                .border(1.0, p.border_subtle)
+                .child(
+                    icon(&glyphs::SHIELD, 16.0).color(if item.duplicate_of.is_some() {
+                        p.text_faint
+                    } else {
+                        p.accent_fg
+                    }),
+                )
+                .child(info),
+        );
+    }
+    let mut body = col().w_full().gap(12.0).child(list);
+    if !pv.skipped.is_empty() {
+        let mut skipped = col()
+            .w_full()
+            .gap(4.0)
+            .child(kit::overline("Not imported", p));
+        for (i, sk) in pv.skipped.iter().enumerate() {
+            skipped = skipped.child(
+                row()
+                    .key(format!("import-skipped-{i}"))
+                    .w_full()
+                    .gap(8.0)
+                    .child(icon(&glyphs::ALERT, 14.0).color(p.warning))
+                    .child(
+                        text(format!("{}: {}", sk.what, sk.why))
+                            .font(font::CAPTION)
+                            .color(p.text_muted)
+                            .wrap(),
+                    ),
+            );
+        }
+        body = body.child(skipped);
+    }
+    body = body.child(
+        text("The file you chose isn't encrypted: delete it once the import is done.")
+            .font(font::CAPTION)
+            .color(p.text_muted)
+            .wrap(),
+    );
+    let mut buttons = vec![
+        kit::button("import-passkeys-cancel-btn", "Cancel", None, Tone::Ghost, p)
+            .on_press(back_to_settings),
+    ];
+    if n > 0 {
+        let label = if n == 1 {
+            "Import 1 passkey".to_owned()
+        } else {
+            format!("Import {n} passkeys")
+        };
+        buttons.push(
+            kit::button(
+                "import-passkeys-confirm-btn",
+                &label,
+                Some(&glyphs::PULL),
+                Tone::Primary,
+                p,
+            )
+            .on_press(|s: &mut AppState| s.confirm_import()),
+        );
+    }
+    let subtitle = format!("{} · {}", pv.file_name, pv.format.name());
+    shell_closing(
+        "import-passkeys-modal",
+        (&glyphs::PULL, p.accent_fg, p.accent_soft),
+        "Import passkeys",
+        Some(&subtitle),
+        520.0,
+        None,
+        body,
+        footer_buttons(buttons),
+        p,
+        back_to_settings,
+    )
+}
+
+fn export_passkeys_modal(s: &AppState, single: Option<&str>, p: Palette) -> El {
+    let paths: Vec<String> = match single {
+        Some(path) => vec![path.to_owned()],
+        None => s.passkey_paths(),
+    };
+    let n = paths.len();
+    let subtitle = match single {
+        Some(path) => path.to_owned(),
+        None if n == 1 => "1 passkey".to_owned(),
+        None => format!("{n} passkeys"),
+    };
+    let warning = row()
+        .key("export-passkeys-warning")
+        .w_full()
+        .padding(12.0)
+        .gap(12.0)
+        .radius(RADIUS_LG)
+        .fill(p.warning_soft)
+        .border(1.0, p.warning.alpha(0.35))
+        .child(icon(&glyphs::ALERT, 18.0).color(p.warning))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text("The file isn't encrypted")
+                        .font(font::BODY_STRONG)
+                        .color(p.text),
+                )
+                .child(
+                    text(
+                        "Anyone who reads it can sign in as you on these sites. passGUI makes it \
+                         readable by you only; import it where it's going, then delete it.",
+                    )
+                    .font(font::CAPTION)
+                    .color(p.text_secondary)
+                    .wrap(),
+                ),
+        );
+    let format = if single.is_some() {
+        "Saved as a KeePassXC .passkey file."
+    } else {
+        "Saved in the FIDO Credential Exchange Format (CXF 1.0), as one .json file. Passkeys \
+         added on another computer are included once Rebuild index has read them."
+    };
+    let body = col()
+        .w_full()
+        .gap(12.0)
+        .child(warning)
+        .child(text(format).font(font::CAPTION).color(p.text_muted).wrap());
+    let (file_name, filter_name, ext) = match single {
+        Some(path) => (
+            format!("{}.passkey", path.rsplit('/').next().unwrap_or("passkey")),
+            "KeePassXC passkey",
+            "passkey",
+        ),
+        None => ("passgui-passkeys.json".to_owned(), "CXF (JSON)", "json"),
+    };
+    let mut buttons = vec![
+        kit::button("export-passkeys-cancel-btn", "Cancel", None, Tone::Ghost, p)
+            .on_press(back_to_settings),
+    ];
+    if n > 0 {
+        buttons.push(
+            kit::button(
+                "export-passkeys-save-btn",
+                "Save file…",
+                Some(&glyphs::PUSH),
+                Tone::Primary,
+                p,
+            )
+            .on_press_tx(move |_s: &mut AppState, tx| {
+                let paths = paths.clone();
+                let options = FileDialogOptions {
+                    title: "Save passkeys (unencrypted)".into(),
+                    file_name: Some(file_name.clone()),
+                    ..FileDialogOptions::new()
+                }
+                .filter(filter_name, &[ext])
+                .add_to_recent(false);
+                tx.save_file(options, move |s: &mut AppState, result, _tx| match result {
+                    Ok(Some(dest)) => s.export_passkeys(dest, paths),
+                    Ok(None) => {}
+                    Err(e) => s.set_toast(format!("No file dialog: {e}"), true),
+                });
+            }),
+        );
+    }
+    shell_closing(
+        "export-passkeys-modal",
+        (&glyphs::PUSH, p.warning, p.warning_soft),
+        if single.is_some() {
+            "Export this passkey"
+        } else {
+            "Export passkeys"
+        },
+        Some(&subtitle),
+        460.0,
+        None,
+        body,
+        footer_buttons(buttons),
+        p,
+        back_to_settings,
+    )
+}
+
 fn keyring_callout(p: Palette) -> El {
     row()
         .key("settings-keyring-callout")
@@ -1311,5 +1776,295 @@ fn chip(
         text(label)
             .font(font::LABEL)
             .color(if active { p.text } else { p.text_muted }),
+    )
+}
+
+fn backdrop(card: El, p: Palette, (window_w, window_h): (f32, f32), key: &'static str) -> El {
+    el().key(key)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(p.modal_backdrop)
+        .child(
+            card.max_w((window_w - 2.0 * MODAL_MARGIN).max(280.0))
+                .max_h((window_h - 2.0 * MODAL_MARGIN).max(160.0)),
+        )
+}
+
+/// One option in a list the user picks from: an account to sign in with, or where to save.
+fn choice(
+    key: String,
+    glyph: &'static Icon,
+    title: &str,
+    caption: &str,
+    selected: bool,
+    p: Palette,
+) -> El {
+    let mut r = row()
+        .key(key)
+        .role("radio")
+        .label(title.to_owned())
+        .checked(selected)
+        .w_full()
+        .padding(10.0)
+        .gap(10.0)
+        .center_y()
+        .radius(RADIUS)
+        .cursor(Cursor::Pointer)
+        .border(1.0, if selected { p.accent } else { p.border_subtle });
+    r = if selected {
+        r.fill(p.accent_soft)
+    } else {
+        r.fill(p.input_bg).hover_fill(p.ghost_hover)
+    };
+    r.child(icon(glyph, 16.0).color(if selected { p.accent_fg } else { p.text_muted }))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(title.to_owned())
+                        .font(font::BODY_STRONG)
+                        .color(p.text)
+                        .truncate(),
+                )
+                .child(
+                    text(caption.to_owned())
+                        .font(font::CAPTION)
+                        .color(p.text_muted)
+                        .truncate(),
+                ),
+        )
+}
+
+/// A browser's passkey request, over everything else until it's answered. Closing it, or
+/// Escape, denies the request.
+pub fn passkey_prompt_overlay(s: &AppState, p: Palette, window: (f32, f32)) -> Option<El> {
+    let prompt = s.passkey_prompt.as_ref()?;
+    let site = registrable_domain(&prompt.rp_id)
+        .unwrap_or(&prompt.rp_id)
+        .to_owned();
+    let mut body = col().w_full().gap(8.0);
+    let (title, approve, approve_glyph) = match &prompt.kind {
+        PromptKind::SignIn {
+            accounts, selected, ..
+        } => {
+            body = body.child(kit::field_label("Sign in as", p));
+            for (i, a) in accounts.iter().enumerate() {
+                body = body.child(
+                    choice(
+                        format!("passkey-account-{i}"),
+                        &glyphs::USER,
+                        &a.user_name,
+                        &a.path,
+                        i == *selected,
+                        p,
+                    )
+                    .on_press(move |s: &mut AppState| s.select_passkey_option(i)),
+                );
+            }
+            (format!("Sign in to {site}?"), "Sign in", &glyphs::KEY)
+        }
+        PromptKind::Create(np) => {
+            let account = np
+                .user_name
+                .as_deref()
+                .or(np.user_display_name.as_deref())
+                .unwrap_or("your account");
+            let mut account_line = account.to_owned();
+            if let (Some(n), Some(d)) = (&np.user_name, &np.user_display_name)
+                && n != d
+            {
+                account_line = format!("{n} ({d})");
+            }
+            body = body
+                .child(kit::field_label("Account", p))
+                .child(
+                    text(account_line)
+                        .key("passkey-new-account")
+                        .font(font::BODY_STRONG)
+                        .color(p.text)
+                        .truncate(),
+                )
+                .child(el().h(4.0))
+                .child(kit::field_label("Save it in", p));
+            for (i, t) in np.targets.iter().enumerate() {
+                let (glyph, title) = match t {
+                    CreateTarget::Attach(path) => (
+                        &glyphs::KEY,
+                        format!("Add to {}", path.rsplit('/').next().unwrap_or(path)),
+                    ),
+                    CreateTarget::NewEntry(_) => {
+                        (&glyphs::FOLDER, "A new passkey entry".to_owned())
+                    }
+                };
+                body = body.child(
+                    choice(
+                        format!("passkey-target-{i}"),
+                        glyph,
+                        &title,
+                        t.path(),
+                        i == np.selected,
+                        p,
+                    )
+                    .on_press(move |s: &mut AppState| s.select_passkey_option(i)),
+                );
+            }
+            (
+                format!("Save a passkey for {site}?"),
+                "Save passkey",
+                &glyphs::SHIELD,
+            )
+        }
+        PromptKind::Excluded { path } => {
+            body = body.child(
+                text(format!(
+                    "passGUI already holds a passkey for this account, in {path}. Telling the \
+                     site lets it show that this account is set up."
+                ))
+                .font(font::BODY)
+                .color(p.text_secondary)
+                .wrap(),
+            );
+            (
+                format!("Already saved for {site}"),
+                "Tell the site",
+                &glyphs::CHECK,
+            )
+        }
+    };
+    if s.unlock.mode == UnlockMode::NoPassphrase {
+        body = body.child(
+            text("Your GPG key has no passphrase, so approving here is the only check the site gets.")
+                .key("passkey-weak-uv")
+                .font(font::CAPTION)
+                .color(p.warning)
+                .wrap(),
+        );
+    }
+    let mut buttons = Vec::new();
+    if !matches!(prompt.kind, PromptKind::Excluded { .. }) {
+        buttons.push(
+            kit::button(
+                "passkey-fallback-btn",
+                "Use another device",
+                None,
+                Tone::Ghost,
+                p,
+            )
+            .on_press(|s: &mut AppState| s.passkey_fallback()),
+        );
+    }
+    buttons.push(
+        kit::button("passkey-deny-btn", "Deny", None, Tone::Secondary, p)
+            .on_press(|s: &mut AppState| s.deny_passkey()),
+    );
+    buttons.push(
+        kit::button(
+            "passkey-approve-btn",
+            approve,
+            Some(approve_glyph),
+            Tone::Primary,
+            p,
+        )
+        .on_press(|s: &mut AppState| s.approve_passkey()),
+    );
+    let card = shell_closing(
+        "passkey-prompt",
+        (&glyphs::SHIELD, p.accent_fg, p.accent_soft),
+        &title,
+        Some(&prompt.origin),
+        440.0,
+        None,
+        body,
+        footer_buttons(buttons),
+        p,
+        |s| s.deny_passkey(),
+    );
+    Some(backdrop(card, p, window, "passkey-backdrop"))
+}
+
+fn rename_passkey_modal(m: &RenamePasskeyModal, p: Palette) -> El {
+    let body = col()
+        .w_full()
+        .gap(10.0)
+        .child(kit::field(
+            "Account name",
+            "rename-passkey-input",
+            &m.name,
+            "name shown for this passkey",
+            p,
+            |s: &mut AppState| match s.modal.as_mut() {
+                Some(ModalState::RenamePasskey(r)) => &mut r.name,
+                _ => &mut s.search,
+            },
+        ))
+        .child(
+            text("Only passGUI shows this name; the site keeps its own.")
+                .font(font::CAPTION)
+                .color(p.text_muted)
+                .wrap(),
+        );
+    let footer = footer_buttons(vec![
+        kit::button("rename-passkey-cancel-btn", "Cancel", None, Tone::Ghost, p)
+            .on_press(|s: &mut AppState| s.modal = None),
+        kit::button(
+            "rename-passkey-confirm-btn",
+            "Rename",
+            Some(&glyphs::CHECK),
+            Tone::Primary,
+            p,
+        )
+        .on_press(|s: &mut AppState| s.rename_passkey()),
+    ]);
+    shell(
+        "rename-passkey-modal",
+        &glyphs::SHIELD,
+        p.accent_fg,
+        p.accent_soft,
+        "Rename passkey",
+        Some(&m.path),
+        440.0,
+        None,
+        body,
+        footer,
+        p,
+    )
+}
+
+fn confirm_delete_passkey_modal(path: &str, p: Palette) -> El {
+    let del_path = path.to_owned();
+    let footer = footer_buttons(vec![
+        kit::button("delete-passkey-cancel-btn", "Cancel", None, Tone::Ghost, p)
+            .on_press(|s: &mut AppState| s.modal = None),
+        kit::button(
+            "delete-passkey-confirm-btn",
+            "Delete passkey",
+            Some(&glyphs::TRASH),
+            Tone::Danger,
+            p,
+        )
+        .on_press(move |s: &mut AppState| s.delete_passkey(&del_path)),
+    ]);
+    shell(
+        "confirm-delete-passkey-modal",
+        &glyphs::TRASH,
+        p.danger,
+        p.danger_soft,
+        "Delete this passkey?",
+        Some(path),
+        440.0,
+        None,
+        text(
+            "You won't be able to sign in with it. The site still lists it: remove it in the \
+             site's security settings too. A git store keeps it in its history.",
+        )
+        .font(font::BODY)
+        .color(p.text_secondary)
+        .wrap(),
+        footer,
+        p,
     )
 }

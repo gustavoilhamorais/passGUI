@@ -1,4 +1,4 @@
-use crate::app_state::{AppState, ModalState};
+use crate::app_state::AppState;
 use crate::generator::generate_password;
 use crate::ui::icons::tray_icon;
 use crate::worker::WorkerRequest;
@@ -70,7 +70,7 @@ pub fn start_tray(app_handle: AppHandle<AppState>, recent: &[String], has_git: b
             }
             "settings" => {
                 app_handle.open();
-                app_handle.update(|s, _| s.modal = Some(ModalState::Settings));
+                app_handle.update(|s, _| s.open_settings());
             }
             "quit" => app_handle.quit(),
             other => {

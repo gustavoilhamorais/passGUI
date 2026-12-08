@@ -29,6 +29,8 @@ pub struct GitStatus {
     pub dirty_count: usize,
     pub ahead: usize,
     pub behind: usize,
+    /// The branch tracks a remote one, so pushes back the store up.
+    pub has_upstream: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -317,6 +319,7 @@ impl PassBackend {
             {
                 let branch_part = rest.split("...").next().unwrap_or(rest);
                 status.branch = branch_part.trim().to_owned();
+                status.has_upstream = rest.contains("...");
                 if let Some(bracket) = rest.split('[').nth(1) {
                     for token in bracket.trim_end_matches(']').split(',') {
                         let t = token.trim();

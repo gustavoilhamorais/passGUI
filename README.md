@@ -20,6 +20,7 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
   - Structured detail inspector for Logins, Payment Cards, SSH Keys, Identities, Custom Fields, and Secure Notes, plus a Raw `pass` view toggle.
 - **Responsive layout**: three panes in a wide window; the sidebar slides in over the list and entry below 960pt; below 680pt one pane at a time, with a back button from the entry to the list. The window resizes between 480×440 and 1600×1200 and doesn't maximize.
 - **Built-in Live 2FA / TOTP**: Pure-Rust RFC 6238 generator supporting both `otpauth://totp/...` URIs and bare Base32 `totp:` secrets with countdown timers.
+- **Passkeys and a browser extension**: passGUI keeps WebAuthn passkeys (ES256 and Ed25519) in ordinary pass entries and answers sites' passkey requests in Chrome, Chromium, Brave, Edge, Vivaldi and Firefox through a companion extension, which also fills logins and one-time codes. Passkeys move in and out as Bitwarden JSON, KeePassXC `.passkey` and FIDO CXF files. See [Passkeys and the browser extension](#passkeys-and-the-browser-extension).
 - **CSPRNG Password & Passphrase Generator**: Random passwords (length, uppercase, lowercase, digits, symbols, ambiguous exclusion) and memorable passphrases with live entropy & strength scoring.
 - **Secret Clipboard & Memory Hygiene**:
   - Uses Rune's `SecretCopy` (suppresses Linux clipboard history managers and auto-clears after a configurable timeout, default 45s).
@@ -89,6 +90,111 @@ gpgconf --kill gpg-agent
 - passGUI shows "Touch ID unlocks this vault" in the sidebar; "Ask for the passphrase instead" deletes the Keychain copy and turns off gpg-agent's external cache, which also turns Touch ID off.
 - Touch ID is the gate in `passgui-pinentry`; the Keychain item is readable without a prompt only by the `passgui-pinentry` build that saved it (any other program, or a rebuilt one, gets the Keychain's own "allow access" prompt).
 
+## Passkeys and the browser extension
+
+passGUI can be your passkey manager. Its extension sends a site's passkey requests to the passGUI you have running, and fills logins from it. Passkeys are lines in ordinary pass entries, so `pass`, GPG and `pass git` carry them like everything else.
+
+### Set up
+
+1. **Build the extension**:
+
+   ```bash
+   ./packaging/build-extension.sh
+   ```
+
+   This writes `dist/passgui-extension-chromium/`, `dist/passgui-extension-firefox/`, and a zip of each.
+2. **Let your browsers reach passGUI**: Settings → **Browser integration** → **Install**, or `passgui --install-browser-hosts`. To undo it, use **Remove** or `--uninstall-browser-hosts`.
+   - This writes the native messaging manifest `io.github.passgui.json` into each browser you have.
+   - The manifest points at `passgui-native-host`, which ships next to `passgui` in the `.deb`, the AppImage and `passGUI.app`.
+   - Run from an AppImage, the host is copied to `~/.local/share/passgui/bin`, because the AppImage's own path changes on every run.
+3. **Load the extension**:
+   - **Chrome, Chromium, Brave, Edge, Vivaldi** (111+): `chrome://extensions` → Developer mode → **Load unpacked** → `dist/passgui-extension-chromium`. The manifest's `key` pins the extension ID that the host manifest allows (`mbngcdnekchkpiaiogidiodpeaojfeep`).
+   - **Firefox** (128+): `about:debugging` → This Firefox → **Load Temporary Add-on** → `dist/passgui-extension-firefox/manifest.json`.
+
+passGUI doesn't have to be open. When a request comes in, the host starts `passgui --background`. Launching passGUI while it is already running brings up the running one's window instead of a second tray icon.
+
+### Passkeys
+
+- **Creating or using a passkey**: when a site asks, passGUI comes forward with a prompt. It shows the site, the account and, for a new passkey, where it will be stored. Your choices:
+  - **Approve**.
+  - **Deny**.
+  - **Use another device**, which hands the request back to the browser's own sheet (a phone or a security key).
+
+  Escape, closing the prompt, locking the vault and the site's timeout (30 s to 10 min) all deny. While the vault is locked, the lock screen comes first. On macOS with Touch ID, approving also takes a touch.
+- **Where a new passkey goes**:
+  - The prompt offers a new entry, `passkeys/<site>/<user>`, or any login for the site that has no passkey yet.
+  - A login with the same username is picked for you.
+  - Either way it is a `pass insert`, so `pass git` commits it.
+- **How they work**:
+  - Passkeys are ES256 or Ed25519 with `none` attestation. The sign-in counter stays at 0, as with iCloud Keychain and Bitwarden, so signing in never writes the vault or makes a commit.
+  - Approving with the vault unlocked is user verification. With a GPG key that has no passphrase, that verification is only a click.
+  - Passkeys are marked as backed up when the store has a git upstream.
+- **In the entry**: the passkey is a set of lines before `notes:`. `pass show` prints them, and the private key is the PKCS#8 key, base64url:
+
+  ```
+  passkeyRpId: github.com
+  passkeyRpName: GitHub
+  passkeyUserName: alice
+  passkeyUserDisplayName: Alice
+  passkeyUserHandle: <base64url>
+  passkeyCredentialId: <base64url>
+  passkeyAlgorithm: ES256
+  passkeyKey: <base64url PKCS#8>
+  passkeyCreated: 2026-12-07T23:41:33Z
+  ```
+
+  - Each entry holds one passkey. Editing the entry in passGUI keeps these lines.
+  - The inspector shows the site, user, algorithm, creation date and credential ID, but never the key. Only the Raw view, once you reveal it, shows the entry as `pass show` does.
+- **In the inspector**:
+  - **Rename** changes the name passGUI shows. The site keeps its own.
+  - **Delete** removes the passkey, but the site still lists it until you remove it there.
+  - **Export** saves that one passkey as a KeePassXC `.passkey` file.
+- **Turning it off**: in the extension's popup, turn off "Answer passkey requests with passGUI" to leave passkeys to the browser.
+
+### Import and export
+
+Settings → **Passkeys**:
+
+- **Import…** reads three kinds of file:
+  - a Bitwarden export in plain `.json` (encrypted exports are refused),
+  - a KeePassXC `.passkey` file,
+  - a FIDO CXF file.
+
+  It lists the passkeys it found and what it will skip before writing anything. Each passkey is attached to the matching login or saved as a new entry. A passkey already in the store (same credential ID) is skipped, so importing twice is harmless.
+- **Export…** writes every passkey to one CXF file.
+- Exported files are **not encrypted**. passGUI says so first and saves them with mode 0600. Delete them once they have been imported elsewhere.
+
+### Finding entries without decrypting
+
+passGUI never decrypts the store to answer the browser. The extension learns only the names of the entries that match the open site. It receives a password only from an entry you fill or copy from, and for a passkey only the signed answer you approve.
+
+Entries match a site in three ways:
+
+- **By path**: a folder or name that is the site, such as `websites/github.com` or `github.com/alice`, as in browserpass.
+- **By passkey folder**: entries under `passkeys/<site>/`.
+- **By index**: entries recorded in a local index, `~/.config/passgui/sites.json`.
+
+The index (mode 0600) records an entry's `url:` hosts and passkey whenever passGUI decrypts or saves it. It holds no secrets, but it does name the sites behind entries whose paths don't. It stays up to date as you use passGUI, at no extra decryption.
+
+After `pass git pull` brings in passkeys or logins from another computer, use Settings → Passkeys → **Rebuild index**. It decrypts every entry once.
+
+### Security
+
+- **Private keys**: the extension never sees a private key or the list of your entries. The native host is a relay, and keys are decrypted and used only in passGUI's vault worker.
+- **Origins**:
+  - The site's origin comes from the browser, not the page. It must be `https://`, or `http://localhost`.
+  - passGUI checks that origin again, together with the site ID (`rpId`) the site asks for, against the Public Suffix List. A page can't ask for a passkey of a sibling domain or a public suffix.
+- **The socket**: passGUI listens on a Unix socket in a directory only you can open (`$XDG_RUNTIME_DIR/passgui`, or your temp folder). Anything running as you can already `pass show` while gpg-agent is unlocked, so the socket reaches nothing new.
+- **Approval**: every passkey use needs your approval in passGUI. Filling needs a click in the popup, and passGUI refuses to fill an entry that doesn't match the page.
+
+### Limitations
+
+- Browsers installed as Flatpak or snap packages may not be allowed to start the native host.
+- Only top-level pages are handled. Passkeys in iframes, and passkey autofill (`mediation: "conditional"`), stay with the browser.
+- On Wayland, the compositor may refuse to bring the prompt's window to the front: look for it in your taskbar.
+- Firefox keeps an unsigned add-on only until it restarts. A permanent install needs a build signed through addons.mozilla.org, or Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`.
+- Logins whose path doesn't name the site are offered only after passGUI has opened them once, or after **Rebuild index**.
+
 ## Packaging (`.deb` and `.AppImage`)
 
 ```bash
@@ -97,7 +203,12 @@ gpgconf --kill gpg-agent
 
 # Build portable AppImage -> dist/passGUI-<version>-x86_64.AppImage
 ./packaging/build-appimage.sh
+
+# Build the browser extension -> dist/passgui-extension-{chromium,firefox}/ and their zips
+./packaging/build-extension.sh
 ```
+
+Every package ships `passgui-native-host` next to `passgui`.
 
 ## Testing
 
@@ -111,6 +222,17 @@ The onboarding's SSH test needs a server: point it at a bare pass repository rea
 
 ```bash
 PASSGUI_SSH_E2E_URL=ssh://you@host/path/pass.git cargo test --test onboarding_e2e -- --include-ignored
+```
+
+The browser extension's tests drive headless browsers:
+- **Passkeys**: a page registers a passkey and signs in with it, in Chromium and in Firefox.
+- **Filling**: Chromium fills a login form.
+
+Each browser needs its path. Use Chromium rather than Google Chrome, which ignores `--load-extension`. Use Firefox ESR, Developer Edition or Nightly, because release Firefox refuses unsigned add-ons.
+
+```bash
+PASSGUI_CHROMIUM_E2E=/usr/bin/chromium PASSGUI_FIREFOX_E2E=/usr/bin/firefox-esr \
+  cargo test --test browser_e2e -- --ignored
 ```
 
 ## License

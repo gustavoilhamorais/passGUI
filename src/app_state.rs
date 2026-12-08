@@ -3,6 +3,7 @@ use crate::generator::{
     PassphraseOptions, PasswordOptions, generate_passphrase, generate_password,
 };
 use crate::pass_format::ParsedEntry;
+use crate::site_index::{SiteIndex, StoreIndex};
 use crate::unlock::{Passphrase, UnlockError, UnlockMode, UnlockStatus};
 use crate::vault::{
     FolderCount, GitStatus, GrepMatch, PassBackend, SortMode, VaultEntryMeta, build_folder_tree,
@@ -38,6 +39,9 @@ pub struct EditorModal {
     pub totp: TextEdit,
     pub notes: TextEdit,
     pub raw_body: TextEdit,
+    /// The entry being edited. Fields mode only edits five of its fields; the rest (identity,
+    /// card, SSH, custom fields, extra URLs, passkey) are written back from here unchanged.
+    pub base: Option<Box<ParsedEntry>>,
 }
 
 impl EditorModal {
@@ -57,6 +61,7 @@ impl EditorModal {
             totp: TextEdit::new(""),
             notes: TextEdit::new(""),
             raw_body: TextEdit::new(""),
+            base: None,
         }
     }
 
@@ -72,6 +77,7 @@ impl EditorModal {
             totp: TextEdit::new(entry.totp.as_deref().map(String::as_str).unwrap_or("")),
             notes: TextEdit::new(&entry.notes),
             raw_body: TextEdit::new(entry.raw.as_str()),
+            base: Some(Box::new(entry.clone())),
         }
     }
 
@@ -83,31 +89,27 @@ impl EditorModal {
             }
             return Zeroizing::new(body);
         }
-        let mut lines = vec![self.password.text.clone()];
+        let mut entry = match &self.base {
+            Some(base) => (**base).clone(),
+            None => ParsedEntry::parse(""),
+        };
+        entry.secret = Zeroizing::new(self.password.text.clone());
         let user = self.username.text.trim();
-        if !user.is_empty() {
-            lines.push(format!("login: {user}"));
-        }
+        entry.username = (!user.is_empty()).then(|| user.to_owned());
+        // The editor shows the first URL only; the others are kept.
         let url = self.url.text.trim();
-        if !url.is_empty() {
-            lines.push(format!("url: {url}"));
+        match (url.is_empty(), entry.urls.is_empty()) {
+            (false, true) => entry.urls.push(url.to_owned()),
+            (false, false) => entry.urls[0] = url.to_owned(),
+            (true, false) => {
+                entry.urls.remove(0);
+            }
+            (true, true) => {}
         }
         let totp = self.totp.text.trim();
-        if !totp.is_empty() {
-            if totp.starts_with("otpauth://") {
-                lines.push(totp.to_owned());
-            } else {
-                lines.push(format!("totp: {totp}"));
-            }
-        }
-        let notes = self.notes.text.trim_end_matches('\n');
-        if !notes.trim().is_empty() {
-            lines.push("notes:".to_owned());
-            lines.push(notes.to_owned());
-        }
-        let mut out = lines.join("\n");
-        out.push('\n');
-        Zeroizing::new(out)
+        entry.totp = (!totp.is_empty()).then(|| Zeroizing::new(totp.to_owned()));
+        entry.notes = self.notes.text.clone();
+        entry.serialize()
     }
 }
 
@@ -177,10 +179,28 @@ impl Default for KeyringModal {
 pub enum ModalState {
     Editor(Box<EditorModal>),
     Generator(GeneratorModal),
-    ConfirmDelete { path: String },
+    ConfirmDelete {
+        path: String,
+    },
     Rename(Box<RenameModal>),
     Settings,
     Keyring(Box<KeyringModal>),
+    RenamePasskey(Box<RenamePasskeyModal>),
+    ConfirmDeletePasskey {
+        path: String,
+    },
+    /// What an import file holds, waiting for the user's go ([`crate::transfer`]).
+    ImportPasskeys(Box<crate::transfer::ImportPreview>),
+    /// The warning before writing passkeys to an unencrypted file: one entry's, or all.
+    ExportPasskeys {
+        single: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct RenamePasskeyModal {
+    pub path: String,
+    pub name: TextEdit,
 }
 
 /// passGUI's lock screen, up while the store's key waits for its passphrase.
@@ -262,11 +282,22 @@ pub struct AppState {
     pub unmaximize_pending: bool,
     /// The onboarding, while it's up: covers the window until a vault is set up.
     pub onboarding: Option<Box<crate::onboarding::Onboarding>>,
+    /// The open store; `None` for the demo vault, which keeps no site index.
+    pub store_dir: Option<std::path::PathBuf>,
+    /// What entries are for (URL hosts, passkeys), kept as they are decrypted and saved.
+    pub site_index: SiteIndex,
+    /// A browser's passkey request, waiting for the user ([`crate::browser`]).
+    pub passkey_prompt: Option<crate::browser::requests::PasskeyPrompt>,
+    /// What the passkey import, export or index rebuild in progress is doing.
+    pub passkey_job: Option<&'static str>,
+    /// The browsers found and registered with, as of the last time Settings opened.
+    pub browser_setup: crate::browser::hosts::Setup,
 }
 
 impl AppState {
     pub fn new(backend: PassBackend, worker: Option<VaultWorker>) -> Self {
         let store_dir_display = backend.store_dir().display().to_string();
+        let store_dir = Some(backend.store_dir().to_path_buf());
         let backend_for_check = backend.clone();
         let config = AppConfig::load();
         let sync_backend = if worker.is_none() {
@@ -308,6 +339,11 @@ impl AppState {
             sidebar_open: false,
             unmaximize_pending: false,
             onboarding: None,
+            store_dir,
+            site_index: SiteIndex::load(),
+            passkey_prompt: None,
+            passkey_job: None,
+            browser_setup: crate::browser::hosts::Setup::default(),
         };
         let needs_setup = crate::onboarding::needed(&backend_for_check);
         state.request(WorkerRequest::RefreshVault);
@@ -319,6 +355,9 @@ impl AppState {
     }
 
     /// Synthetic demo vault for deterministic headless visual snapshots (zero real user data).
+    /// The demo's login with a passkey attached, for `--snap` scenes and UI tests.
+    pub const DEMO_PASSKEY_ENTRY: &'static str = "V4ult-Demo!Pass#2026\nlogin: demo@example.org\nurl: https://cloud.example.org/login\npasskeyRpId: cloud.example.org\npasskeyRpName: Acme Cloud\npasskeyUserName: demo@example.org\npasskeyUserHandle: ZGVtbw\npasskeyCredentialId: 3q2-7wABAgMEBQYHCAkKCw\npasskeyAlgorithm: ES256\npasskeyKey: not-a-real-key\npasskeyCreated: 2026-12-07T23:41:33Z\nnotes:\nDemo vault entry with a passkey.\n";
+
     pub fn demo(dark: bool) -> Self {
         let config = AppConfig {
             theme: if dark { ThemeMode::Dark } else { ThemeMode::Light },
@@ -383,6 +422,7 @@ impl AppState {
                 dirty_count: 0,
                 ahead: 0,
                 behind: 0,
+                has_upstream: true,
             },
             modal: None,
             toast: None,
@@ -401,6 +441,11 @@ impl AppState {
             sidebar_open: false,
             unmaximize_pending: false,
             onboarding: None,
+            store_dir: None,
+            site_index: SiteIndex::default(),
+            passkey_prompt: None,
+            passkey_job: None,
+            browser_setup: crate::browser::hosts::Setup::default(),
         }
     }
 
@@ -419,6 +464,14 @@ impl AppState {
 
     pub fn touch(&mut self) {
         self.last_activity = Instant::now();
+    }
+
+    /// Opens Settings, with what it shows about the browsers read afresh.
+    pub fn open_settings(&mut self) {
+        if self.store_dir.is_some() {
+            self.browser_setup = crate::browser::hosts::setup();
+        }
+        self.modal = Some(ModalState::Settings);
     }
 
     pub fn set_toast(&mut self, message: impl Into<String>, is_error: bool) {
@@ -610,6 +663,19 @@ impl AppState {
         true
     }
 
+    /// Changes the open store's site index and saves it if anything changed.
+    pub fn update_site_index(&mut self, change: impl FnOnce(&mut StoreIndex)) {
+        let Some(dir) = self.store_dir.as_deref() else {
+            return;
+        };
+        let store = self.site_index.store_mut(dir);
+        let before = store.clone();
+        change(store);
+        if *store != before {
+            let _ = self.site_index.save();
+        }
+    }
+
     pub fn apply_response(&mut self, resp: WorkerResponse, tx: Option<&mut Tx>) {
         match resp {
             WorkerResponse::VaultRefreshed { entries, git } => {
@@ -619,6 +685,9 @@ impl AppState {
                         self.entries = list;
                         self.folders = build_folder_tree(&self.entries);
                         self.rebuild_filter();
+                        let entries = std::mem::take(&mut self.entries);
+                        self.update_site_index(|idx| idx.retain_existing(&entries));
+                        self.entries = entries;
                     }
                     Err(e) => self.set_toast(format!("Failed to index vault: {e}"), true),
                 }
@@ -628,6 +697,12 @@ impl AppState {
                     self.decrypting = false;
                     match result {
                         Ok(parsed) => {
+                            let modified = self
+                                .entries
+                                .iter()
+                                .find(|e| e.path == path)
+                                .map_or(0, |e| e.modified_unix);
+                            self.update_site_index(|idx| idx.record(&path, modified, &parsed));
                             self.active_entry = Some(*parsed);
                             self.password_revealed = false;
                             self.show_raw = false;
@@ -669,6 +744,7 @@ impl AppState {
             } => match result {
                 Ok(()) => {
                     self.modal = None;
+                    self.update_site_index(|idx| idx.rename(&old_path, &new_path));
                     self.set_toast(format!("Moved {old_path} -> {new_path}"), false);
                     self.selected_path = Some(new_path.clone());
                     self.request(WorkerRequest::RefreshVault);
@@ -689,6 +765,7 @@ impl AppState {
             WorkerResponse::EntryDeleted { path, result } => match result {
                 Ok(()) => {
                     self.modal = None;
+                    self.update_site_index(|idx| idx.forget(&path));
                     if self.selected_path.as_deref() == Some(path.as_str()) {
                         self.selected_path = None;
                         self.active_entry = None;
@@ -698,6 +775,26 @@ impl AppState {
                 }
                 Err(e) => self.set_toast(format!("Delete failed: {e}"), true),
             },
+            WorkerResponse::Browser(outcome) => {
+                if let Some(entry) = &outcome.entry {
+                    self.update_site_index(|idx| {
+                        idx.record(&outcome.path, outcome.modified_unix, entry)
+                    });
+                }
+                if outcome.stored {
+                    self.request(WorkerRequest::RefreshVault);
+                    if self.selected_path.as_deref() == Some(outcome.path.as_str()) {
+                        self.decrypting = true;
+                        self.request_decrypt(WorkerRequest::DecryptEntry {
+                            path: outcome.path.clone(),
+                        });
+                    }
+                }
+                self.set_toast(outcome.message, outcome.is_error);
+            }
+            WorkerResponse::PasskeysImported(report) => self.finish_import(report),
+            WorkerResponse::PasskeysExported(report) => self.finish_export(report),
+            WorkerResponse::IndexRebuilt(report) => self.finish_rebuild(report),
             WorkerResponse::DeepSearchDone { query, result } => match result {
                 Ok(matches) => {
                     self.deep_search_active = true;
@@ -818,7 +915,79 @@ impl AppState {
 
     /// Wipes everything decrypted (open entry, dialogs, copied secret), flushes gpg-agent and
     /// puts the lock screen up when the key needs a typed passphrase.
+    /// The open entry, if `path` is it.
+    fn open_entry(&self, path: &str) -> Option<&ParsedEntry> {
+        self.active_entry
+            .as_ref()
+            .filter(|_| self.selected_path.as_deref() == Some(path))
+    }
+
+    pub fn open_rename_passkey(&mut self) {
+        let Some(path) = self.selected_path.clone() else {
+            return;
+        };
+        let Some(pk) = self.open_entry(&path).and_then(|e| e.passkey.as_ref()) else {
+            return;
+        };
+        let name = pk.user_name.clone().unwrap_or_default();
+        self.modal = Some(ModalState::RenamePasskey(Box::new(RenamePasskeyModal {
+            path,
+            name: TextEdit::new(&name),
+        })));
+    }
+
+    /// Renames the open entry's passkey from the rename dialog: only the name passGUI shows.
+    pub fn rename_passkey(&mut self) {
+        let Some(ModalState::RenamePasskey(m)) = self.modal.as_ref() else {
+            return;
+        };
+        let path = m.path.clone();
+        let name = m.name.text.trim().to_owned();
+        let Some(mut entry) = self.open_entry(&path).cloned() else {
+            return;
+        };
+        let Some(pk) = entry.passkey.as_mut() else {
+            return;
+        };
+        pk.user_name = (!name.is_empty()).then_some(name);
+        self.request(WorkerRequest::SaveEntry {
+            path,
+            content: entry.serialize(),
+            force: true,
+        });
+    }
+
+    /// Removes the open entry's passkey: the whole entry if it held nothing else.
+    pub fn delete_passkey(&mut self, path: &str) {
+        let Some(mut entry) = self.open_entry(path).cloned() else {
+            return;
+        };
+        entry.passkey = None;
+        let empty = entry.secret.is_empty()
+            && entry.username.is_none()
+            && entry.urls.is_empty()
+            && entry.totp.is_none()
+            && entry.card.is_none()
+            && entry.ssh.is_none()
+            && entry.identity.is_empty()
+            && entry.custom_fields.is_empty()
+            && entry.notes.trim().is_empty();
+        if empty {
+            self.request(WorkerRequest::DeleteEntry {
+                path: path.to_owned(),
+            });
+        } else {
+            self.request(WorkerRequest::SaveEntry {
+                path: path.to_owned(),
+                content: entry.serialize(),
+                force: true,
+            });
+        }
+    }
+
     pub fn lock_vault(&mut self, tx: Option<&mut Tx>) {
+        // A passkey request waiting for approval is denied: whoever locked walked away from it.
+        self.passkey_prompt = None;
         self.active_entry = None;
         self.password_revealed = false;
         self.show_raw = false;
@@ -860,11 +1029,12 @@ impl AppState {
         let has_clip = self.clipboard_remaining_secs().is_some();
         let has_toast = self.toast.is_some();
         let has_autolock = self.auto_lock_armed();
-        has_totp || has_clip || has_toast || has_autolock
+        let has_prompt = self.passkey_prompt.is_some();
+        has_totp || has_clip || has_toast || has_autolock || has_prompt
     }
 
     pub fn tick(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = false;
+        let mut changed = self.expire_passkey_prompt();
         if let Some(toast) = &self.toast
             && Instant::now() >= toast.expires_at
         {
@@ -895,5 +1065,44 @@ impl AppState {
             changed = true;
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_from_fields_keeps_what_the_editor_does_not_show() {
+        let raw = "old-pass\nlogin: alice\nurl: https://a.example\nurl: https://b.example\n\
+                   company: Acme\nplan: pro\npasskeyRpId: a.example\npasskeyUserHandle: dQ\n\
+                   passkeyCredentialId: Yw\npasskeyAlgorithm: ES256\npasskeyKey: aw\n\
+                   notes:\nold note\n";
+        let entry = ParsedEntry::parse(raw);
+        let mut editor = EditorModal::from_existing("web/a", &entry);
+        editor.password = TextEdit::new("new-pass");
+        editor.url = TextEdit::new("https://c.example");
+        editor.notes = TextEdit::new("new note");
+
+        let saved = ParsedEntry::parse(&editor.build_content());
+        assert_eq!(saved.secret.as_str(), "new-pass");
+        assert_eq!(saved.username.as_deref(), Some("alice"));
+        assert_eq!(saved.urls, vec!["https://c.example", "https://b.example"]);
+        assert_eq!(saved.identity, vec![("company".into(), "Acme".into())]);
+        assert_eq!(saved.custom_fields, vec![("plan".into(), "pro".into())]);
+        assert_eq!(saved.passkey, entry.passkey);
+        assert_eq!(saved.notes, "new note");
+    }
+
+    #[test]
+    fn a_new_entry_from_fields_has_only_what_was_typed() {
+        let mut editor = EditorModal::new_entry(None);
+        editor.password = TextEdit::new("pw");
+        editor.username = TextEdit::new(" bob ");
+        editor.totp = TextEdit::new("JBSWY3DPEHPK3PXP");
+        assert_eq!(
+            editor.build_content().as_str(),
+            "pw\nlogin: bob\ntotp: JBSWY3DPEHPK3PXP\n"
+        );
     }
 }

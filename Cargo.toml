@@ -7,6 +7,9 @@ description = "Ultra-lightweight native GUI for the standard unix pass CLI passw
 keywords = ["pass", "password-manager", "gpg", "gui", "rune"]
 categories = ["gui", "cryptography", "command-line-utilities"]
 
+[workspace]
+members = ["crates/passgui-touchid"]
+
 [lib]
 name = "passgui"
 path = "src/lib.rs"
@@ -21,6 +24,12 @@ path = "src/main.rs"
 name = "passgui-pinentry"
 path = "src/pinentry/main.rs"
 
+# What browsers start for passGUI's extension (Native Messaging): relays its messages to the
+# running passGUI over a Unix socket (README, "Browser extension").
+[[bin]]
+name = "passgui-native-host"
+path = "src/native_host/main.rs"
+
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "png", "svg", "wayland-csd-title", "x11"] }
 zeroize = { version = "1.8", features = ["derive"] }
@@ -32,6 +41,12 @@ getrandom = "0.3"
 hmac = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
+# Passkeys (WebAuthn): ES256 and Ed25519 keys stored as PKCS#8, base64url fields, and rpId
+# checks against the Public Suffix List.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+ed25519-dalek = { version = "3", features = ["alloc", "pkcs8"] }
+base64 = "0.23"
+psl = "2"
 # Secret Service (desktop keyring) lookups; Rune already builds zbus with async-io.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
@@ -40,14 +55,12 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 # `rune` dependency above; the Linux-only features there have no effect on macOS.
 [target.'cfg(target_os = "macos")'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["metal-backend"] }
-# Touch ID for gpg passphrases: the Keychain item and the LocalAuthentication prompt.
+# Touch ID for gpg passphrases and passkey approvals: the Keychain item, and the
+# LocalAuthentication prompt (in passgui-touchid, the one crate allowed `unsafe`).
 security-framework = "3"
 core-foundation = "0.10"
 libc = "0.2"
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
-objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LAError", "LAPublicDefines", "block2"] }
-block2 = "0.6"
+passgui-touchid = { path = "crates/passgui-touchid" }
 
 [dev-dependencies]
 tempfile = "3"

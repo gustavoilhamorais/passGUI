@@ -116,7 +116,7 @@ mod macos {
             if !self.trusted {
                 return None;
             }
-            touch_id::confirm(reason)
+            passgui_touchid::confirm(reason)
                 .then(|| keychain::get(keygrip))
                 .flatten()
         }
@@ -233,40 +233,6 @@ mod macos {
             Err(e) => {
                 eprintln!("passgui-pinentry: {e}");
                 1
-            }
-        }
-    }
-
-    /// The LocalAuthentication prompt.
-    mod touch_id {
-        use block2::RcBlock;
-        use objc2::runtime::Bool;
-        use objc2_foundation::{NSError, NSString};
-        use objc2_local_authentication::{LAContext, LAPolicy};
-        use std::sync::mpsc;
-        use std::time::Duration;
-
-        /// Shows the system sheet: Touch ID where the Mac has it, the login password otherwise
-        /// (`LAPolicyDeviceOwnerAuthentication`). True once the user is confirmed.
-        pub fn confirm(reason: &str) -> bool {
-            // SAFETY: plain LocalAuthentication calls; the reply block owns its sender and
-            // runs once on LocalAuthentication's queue.
-            unsafe {
-                let ctx = LAContext::new();
-                let policy = LAPolicy::DeviceOwnerAuthentication;
-                if ctx.canEvaluatePolicy_error(policy).is_err() {
-                    return false;
-                }
-                let (tx, rx) = mpsc::channel::<bool>();
-                let reply = RcBlock::new(move |ok: Bool, _err: *mut NSError| {
-                    let _ = tx.send(ok.as_bool());
-                });
-                ctx.evaluatePolicy_localizedReason_reply(
-                    policy,
-                    &NSString::from_str(reason),
-                    &reply,
-                );
-                rx.recv_timeout(Duration::from_secs(120)).unwrap_or(false)
             }
         }
     }

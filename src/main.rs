@@ -106,6 +106,8 @@ struct Cli {
     store: Option<PathBuf>,
     export_icons: Option<PathBuf>,
     export_iconset: Option<PathBuf>,
+    /// `Some(true)` registers passGUI's browser extension host, `Some(false)` removes it.
+    browser_hosts: Option<bool>,
 }
 
 fn parse_cli() -> Cli {
@@ -114,6 +116,7 @@ fn parse_cli() -> Cli {
     let mut store: Option<PathBuf> = None;
     let mut export_icons: Option<PathBuf> = None;
     let mut export_iconset: Option<PathBuf> = None;
+    let mut browser_hosts: Option<bool> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -137,6 +140,8 @@ fn parse_cli() -> Cli {
                     i += 1;
                 }
             }
+            "--install-browser-hosts" => browser_hosts = Some(true),
+            "--uninstall-browser-hosts" => browser_hosts = Some(false),
             "--help" | "-h" => {
                 println!(
                     "passGUI — Ultra-lightweight native GUI for pass CLI\n\n\
@@ -145,6 +150,9 @@ fn parse_cli() -> Cli {
                      --store <PATH>              Override PASSWORD_STORE_DIR\n  \
                      --export-icons <DIR>        Export PNG/SVG hicolor icons for packaging\n  \
                      --export-iconset <DIR>      Export a macOS .iconset (for iconutil) for packaging\n  \
+                     --install-browser-hosts     Let Chrome, Chromium, Brave, Edge, Vivaldi and Firefox\n                              \
+                     start passGUI's extension host\n  \
+                     --uninstall-browser-hosts   Undo --install-browser-hosts\n  \
                      -h, --help                  Show this help message"
                 );
                 std::process::exit(0);
@@ -158,7 +166,60 @@ fn parse_cli() -> Cli {
         store,
         export_icons,
         export_iconset,
+        browser_hosts,
     }
+}
+
+/// `--install-browser-hosts` / `--uninstall-browser-hosts`.
+fn browser_hosts_cli(install: bool) -> i32 {
+    use passgui::browser::hosts;
+    let Some(home) = hosts::home_dir() else {
+        eprintln!("passgui: $HOME isn't set");
+        return 1;
+    };
+    let result = if install {
+        hosts::host_binary(&home)
+            .and_then(|host| hosts::install(&home, &host).map(|names| (names, Some(host))))
+    } else {
+        hosts::uninstall(&home).map(|names| (names, None))
+    };
+    match result {
+        Ok((names, Some(host))) => {
+            println!(
+                "passGUI's extension host ({}) is registered with: {}",
+                host.display(),
+                names.join(", ")
+            );
+            0
+        }
+        Ok((names, None)) if names.is_empty() => {
+            println!("passGUI's extension host wasn't registered with any browser.");
+            0
+        }
+        Ok((names, None)) => {
+            println!(
+                "Removed passGUI's extension host from: {}",
+                names.join(", ")
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("passgui: {e}");
+            1
+        }
+    }
+}
+
+/// Another passGUI already answers on the socket: show its window (unless this launch asked to
+/// start hidden) and leave it at that.
+fn hand_over_to_running_instance(background: bool) -> bool {
+    let kind = if background { "status" } else { "show" };
+    passgui::browser::ipc::request(
+        &passgui::browser::ipc::socket_path(),
+        &serde_json::json!({ "id": 0, "type": kind }),
+        Duration::from_secs(3),
+    )
+    .is_some()
 }
 
 fn is_headless_invocation() -> bool {
@@ -191,7 +252,12 @@ fn main() {
         store: store_override,
         export_icons: export_icons_dir,
         export_iconset: export_iconset_dir,
+        browser_hosts,
     } = parse_cli();
+
+    if let Some(install) = browser_hosts {
+        std::process::exit(browser_hosts_cli(install));
+    }
 
     if let Some(dir) = export_iconset_dir {
         if let Err(err) = export_macos_iconset(&dir) {
@@ -213,6 +279,10 @@ fn main() {
     rune::set_app_id("passgui");
 
     let headless = is_headless_invocation();
+    if !headless && hand_over_to_running_instance(start_background) {
+        eprintln!("passgui: already running");
+        return;
+    }
     let initial_cfg = AppConfig::load();
     let backend = PassBackend::from_env(
         store_override.or_else(|| initial_cfg.store_dir.as_ref().map(PathBuf::from)),
@@ -249,7 +319,43 @@ fn main() {
             }),
             ("settings", |s| {
                 *s = AppState::demo(true);
+                s.browser_setup = passgui::browser::hosts::Setup {
+                    detected: vec!["Google Chrome", "Firefox"],
+                    registered: vec!["Firefox"],
+                    host_installed: true,
+                };
                 s.modal = Some(ModalState::Settings);
+            }),
+            ("passkey-entry", |s| {
+                *s = AppState::demo(true);
+                s.active_entry = Some(passgui::pass_format::ParsedEntry::parse(
+                    AppState::DEMO_PASSKEY_ENTRY,
+                ));
+            }),
+            ("passkey-signin", |s| {
+                *s = AppState::demo(true);
+                s.passkey_prompt = Some(passgui::browser::requests::PasskeyPrompt::demo_sign_in());
+            }),
+            ("passkey-create", |s| {
+                *s = AppState::demo(true);
+                s.passkey_prompt = Some(passgui::browser::requests::PasskeyPrompt::demo_create());
+            }),
+            ("import-passkeys", |s| {
+                *s = AppState::demo(true);
+                s.modal = Some(ModalState::ImportPasskeys(Box::new(
+                    passgui::transfer::ImportPreview::demo(),
+                )));
+            }),
+            ("export-passkeys", |s| {
+                *s = AppState::demo(true);
+                // The demo login's passkey, as the site index knows it.
+                let dir = PathBuf::from("/demo/.password-store");
+                let entry = passgui::pass_format::ParsedEntry::parse(AppState::DEMO_PASSKEY_ENTRY);
+                s.site_index
+                    .store_mut(&dir)
+                    .record("work/acme-cloud", 0, &entry);
+                s.store_dir = Some(dir);
+                s.modal = Some(ModalState::ExportPasskeys { single: None });
             }),
             ("splash", |s| {
                 *s = AppState::demo(true);
@@ -344,6 +450,32 @@ fn main() {
     if let Ok(mut guard) = wake_slot.lock() {
         *guard = Some(handle.clone());
     }
+
+    // The browser extension's requests (through passgui-native-host), and later launches.
+    let socket = passgui::browser::ipc::socket_path();
+    let serving = !headless
+        && match passgui::browser::ipc::listen(&socket) {
+            Ok(listener) => {
+                let ipc_handle = handle.clone();
+                passgui::browser::ipc::serve(listener, move |envelope, out| {
+                    let opener = ipc_handle.clone();
+                    ipc_handle.update(move |s, _| {
+                        s.handle_browser_request(envelope, out);
+                        if std::mem::take(&mut s.wants_window) {
+                            opener.open();
+                        }
+                    });
+                });
+                true
+            }
+            Err(e) => {
+                eprintln!(
+                    "passgui: no browser integration ({}: {e})",
+                    socket.display()
+                );
+                false
+            }
+        };
 
     let tray_slot: Arc<Mutex<Option<rune::Tray>>> = Arc::new(Mutex::new(None));
     // Whether a tray icon will exist to bring the window back.
@@ -445,6 +577,9 @@ fn main() {
 
     app.run();
     stop_flag.store(true, Ordering::Relaxed);
+    if serving {
+        let _ = std::fs::remove_file(&socket);
+    }
     if let Ok(mut guard) = tray_slot.lock() {
         let _ = guard.take();
     }

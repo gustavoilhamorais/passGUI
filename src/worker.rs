@@ -58,6 +58,27 @@ pub enum WorkerRequest {
     },
     /// Work on another store from now on, and index it.
     UseStore(PathBuf),
+    /// Sign in to a site with a passkey the user approved ([`crate::browser`]).
+    PasskeySignIn(Box<crate::browser::work::SignIn>),
+    /// Make and store a passkey the user approved.
+    PasskeyCreate(Box<crate::browser::work::Creation>),
+    /// Send a login's username, password and one-time code to the browser.
+    Fill {
+        path: String,
+        reply: crate::browser::protocol::Reply,
+    },
+    /// Store imported passkeys where the user confirmed ([`crate::transfer`]).
+    ImportPasskeys(Vec<crate::transfer::PlannedImport>),
+    /// Write these entries' passkeys to `dest`, unencrypted.
+    ExportPasskeys {
+        paths: Vec<String>,
+        dest: PathBuf,
+        account_seed: String,
+    },
+    /// Decrypt every entry once to rebuild the site index.
+    RebuildIndex {
+        paths: Vec<String>,
+    },
     /// The onboarding's work ([`crate::setup`]).
     Setup(SetupRequest),
 }
@@ -160,6 +181,11 @@ pub enum WorkerResponse {
     PassphraseNeeded {
         retry: Box<WorkerRequest>,
     },
+    /// A browser request touched an entry; the browser has its answer already.
+    Browser(crate::browser::work::Outcome),
+    PasskeysImported(crate::transfer::ImportReport),
+    PasskeysExported(crate::transfer::ExportReport),
+    IndexRebuilt(crate::transfer::RebuildReport),
     /// [`WorkerRequest::UseStore`]: the new store, indexed.
     StoreSwitched {
         entries: Result<Vec<VaultEntryMeta>, String>,
@@ -222,6 +248,16 @@ pub fn handle_request(backend: &mut PassBackend, req: WorkerRequest) -> WorkerRe
             }
         }
         WorkerRequest::Setup(req) => WorkerResponse::Setup(handle_setup(backend, req)),
+        WorkerRequest::PasskeySignIn(req) => crate::browser::work::sign_in(backend, *req),
+        WorkerRequest::PasskeyCreate(req) => crate::browser::work::create(backend, *req),
+        WorkerRequest::Fill { path, reply } => crate::browser::work::fill(backend, path, reply),
+        WorkerRequest::ImportPasskeys(items) => crate::transfer::import(backend, items),
+        WorkerRequest::ExportPasskeys {
+            paths,
+            dest,
+            account_seed,
+        } => crate::transfer::export(backend, paths, dest, &account_seed),
+        WorkerRequest::RebuildIndex { paths } => crate::transfer::rebuild_index(backend, paths),
         WorkerRequest::RefreshVault => WorkerResponse::VaultRefreshed {
             entries: backend.list_entries(),
             git: backend.git_status(),

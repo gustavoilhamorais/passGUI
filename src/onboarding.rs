@@ -326,6 +326,7 @@ impl AppState {
     /// Points passGUI at another store: forgets everything of the current one and indexes the new.
     pub fn switch_store(&mut self, dir: PathBuf, lock_after: bool) {
         self.store_dir_display = dir.display().to_string();
+        self.store_dir = Some(dir.clone());
         self.entries.clear();
         self.folders.clear();
         self.filtered_indices.clear();

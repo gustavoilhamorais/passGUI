@@ -419,7 +419,7 @@ fn footer(p: Palette) -> El {
             .radius(RADIUS)
             .on_press(|s: &mut AppState| {
                 s.sidebar_open = false;
-                s.modal = Some(ModalState::Settings);
+                s.open_settings();
             }),
         )
 }

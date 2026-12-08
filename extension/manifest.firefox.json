@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "passGUI",
+  "version": "0.2.0",
+  "description": "Passkeys and logins from your pass store, through the passGUI app.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "passgui-extension@io.github.passgui",
+      "strict_min_version": "128.0"
+    }
+  },
+  "icons": {
+    "48": "icons/passgui.svg",
+    "96": "icons/passgui.svg"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "activeTab",
+    "clipboardWrite",
+    "scripting"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_title": "passGUI",
+    "default_popup": "popup/popup.html",
+    "default_icon": "icons/passgui.svg"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://*.localhost/*"
+      ],
+      "js": [
+        "content/webauthn-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://*.localhost/*"
+      ],
+      "js": [
+        "content/bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

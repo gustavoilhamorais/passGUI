@@ -115,6 +115,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         if let Some(overlay) = modals::modal_overlay(s, p, (window_w, window_h)) {
             root = root.child(overlay);
         }
+        if let Some(prompt) = modals::passkey_prompt_overlay(s, p, (window_w, window_h)) {
+            root = root.child(prompt);
+        }
     }
     let mut splash = splash::splash_layer(s, p);
     let lock_layer = lock::lock_layer(s, p);
@@ -303,6 +306,10 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         };
     }
     match ev.key {
+        Key::Escape if s.passkey_prompt.is_some() => {
+            s.deny_passkey();
+            true
+        }
         Key::Escape if s.modal.is_some() => {
             s.modal = None;
             true
@@ -334,7 +341,7 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Command(',') => {
-            s.modal = Some(ModalState::Settings);
+            s.open_settings();
             true
         }
         Key::Command('w') | Key::Command('q') => close_or_quit(s, ev, tx),
