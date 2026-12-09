@@ -489,7 +489,9 @@ fn fills_only_logins_for_the_page() {
         &mut rt,
         json!({ "type": "list_logins", "url": "https://webauthn.io/" }),
     );
-    assert_eq!(browser.answer()["logins"][0]["username"], "alice");
+    let indexed = browser.answer();
+    assert_eq!(indexed["logins"][0]["username"], "alice");
+    assert_eq!(indexed["logins"][0]["otp"], true, "{indexed}");
 
     browser.send(
         &mut rt,

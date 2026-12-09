@@ -47,6 +47,9 @@ pub struct IndexedEntry {
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passkey: Option<IndexedPasskey>,
+    /// The entry has a one-time code (`otpauth://` or `totp:`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub otp: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +164,7 @@ impl StoreIndex {
                     hosts,
                     username: entry.username.clone(),
                     passkey,
+                    otp: entry.totp.is_some(),
                 },
             );
         }

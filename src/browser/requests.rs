@@ -230,14 +230,16 @@ impl AppState {
             .into_iter()
             .filter_map(|path| {
                 let meta = self.entries.iter().find(|e| e.path == path)?;
-                let username = index
-                    .and_then(|i| i.entries.get(&path))
-                    .and_then(|r| r.username.clone());
+                let record = index.and_then(|i| i.entries.get(&path));
+                let username = record.and_then(|r| r.username.clone());
+                // Unknown (null) until passGUI has read the entry.
+                let otp = record.map(|r| r.otp);
                 Some(json!({
                     "path": path,
                     "name": meta.name,
                     "folder": meta.folder,
                     "username": username,
+                    "otp": otp,
                 }))
             })
             .collect();
