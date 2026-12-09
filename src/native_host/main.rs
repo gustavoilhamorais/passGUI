@@ -24,7 +24,7 @@ const LAUNCH_WAIT: Duration = Duration::from_secs(15);
 
 fn main() {
     let socket = ipc::socket_path();
-    let stream = UnixStream::connect(&socket)
+    let stream = ipc::connect(&socket)
         .ok()
         .or_else(|| launch_and_connect(&socket));
     let result = match stream {
@@ -51,7 +51,7 @@ fn launch_and_connect(socket: &Path) -> Option<UnixStream> {
         .ok()?;
     let start = Instant::now();
     while start.elapsed() < LAUNCH_WAIT {
-        if let Ok(s) = UnixStream::connect(socket) {
+        if let Ok(s) = ipc::connect(socket) {
             return Some(s);
         }
         std::thread::sleep(Duration::from_millis(150));
