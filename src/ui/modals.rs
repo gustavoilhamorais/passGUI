@@ -1276,39 +1276,53 @@ fn browser_block(s: &AppState, p: Palette) -> El {
         p,
     ));
     for fp in &setup.flatpak {
+        use crate::browser::flatpak::FlatpakState;
         let app_id = fp.app_id;
-        let fp_status = if fp.uses_proxy {
-            if fp.registered {
-                format!("{} · enabled via proxy", fp.name)
-            } else {
-                format!("{} · uses native messaging proxy", fp.name)
-            }
-        } else if fp.registered && !fp.needs_upgrade {
-            format!("{} · enabled", fp.name)
-        } else if fp.needs_upgrade {
-            format!("{} · update to read-only socket", fp.name)
-        } else {
-            format!("{} · not enabled", fp.name)
-        };
-        let fp_caption = if fp.uses_proxy {
-            "No sandbox override needed; uses the host manifest."
-        } else if !setup.relay_installed {
-            "passgui-native-relay isn't installed next to passGUI. Install passGUI from its \
-             package, or build it with cargo."
-        } else if fp.registered && !fp.needs_upgrade {
-            "Read-only socket and relay. Start passGUI before opening, or restart the browser \
-             after changes."
-        } else {
-            "Sandboxed Flatpak. Requires a read-only override for passGUI's socket and relay."
+        let (fp_status, fp_caption, setup_btn, show_remove) = match fp.state {
+            FlatpakState::Proxy { registered: true } => (
+                format!("{} · enabled via proxy", fp.name),
+                "No sandbox override needed; shares ~/.mozilla/native-messaging-hosts with native Firefox.",
+                None,
+                true,
+            ),
+            FlatpakState::Proxy { registered: false } => (
+                format!("{} · uses native messaging proxy", fp.name),
+                "No sandbox override needed; uses the host manifest.",
+                Some("Set up…"),
+                false,
+            ),
+            FlatpakState::Enabled => (
+                format!("{} · enabled", fp.name),
+                "Read-only socket and relay. Start passGUI before opening, or restart the browser \
+                 after changes.",
+                None,
+                true,
+            ),
+            FlatpakState::NeedsUpdate => (
+                format!("{} · update override", fp.name),
+                if setup.relay_installed {
+                    "Manifest exists, but read-only socket/relay override tokens are missing."
+                } else {
+                    "passgui-native-relay isn't installed next to passGUI. Install passGUI from \
+                     its package, or build it with cargo."
+                },
+                setup.relay_installed.then_some("Update…"),
+                true,
+            ),
+            FlatpakState::NotEnabled => (
+                format!("{} · not enabled", fp.name),
+                if setup.relay_installed {
+                    "Sandboxed Flatpak. Requires a read-only override for passGUI's socket and relay."
+                } else {
+                    "passgui-native-relay isn't installed next to passGUI. Install passGUI from \
+                     its package, or build it with cargo."
+                },
+                setup.relay_installed.then_some("Set up…"),
+                false,
+            ),
         };
         let mut fp_controls = row().gap(6.0).center_y();
-        let can_setup = fp.uses_proxy || setup.relay_installed;
-        if can_setup && (!fp.registered || fp.needs_upgrade) {
-            let btn_label = if fp.needs_upgrade {
-                "Update…"
-            } else {
-                "Set up…"
-            };
+        if let Some(btn_label) = setup_btn {
             fp_controls = fp_controls.child(
                 kit::button(
                     format!("settings-flatpak-setup-{app_id}"),
@@ -1321,7 +1335,7 @@ fn browser_block(s: &AppState, p: Palette) -> El {
                 .on_press(move |s: &mut AppState| s.open_flatpak_confirm(app_id)),
             );
         }
-        if fp.registered || fp.needs_upgrade {
+        if show_remove {
             fp_controls = fp_controls.child(
                 kit::button(
                     format!("settings-flatpak-remove-{app_id}"),
@@ -1442,15 +1456,19 @@ fn confirm_flatpak_browser_modal(
     status: &crate::browser::flatpak::FlatpakStatus,
     p: Palette,
 ) -> El {
+    let uses_proxy = matches!(
+        status.state,
+        crate::browser::flatpak::FlatpakState::Proxy { .. }
+    );
     let title = format!("Allow {}?", status.name);
     let mut body = col().w_full().gap(12.0);
 
-    if status.uses_proxy {
+    if uses_proxy {
         body = body.child(
             text(format!(
                 "This Firefox Flatpak already has the native messaging proxy enabled. passGUI \
-                 will write only the host manifest at {} and will not change any Flatpak \
-                 sandbox override.",
+                 will write only the host manifest at {} (shared with native Firefox if \
+                 installed) and will not change any Flatpak sandbox override.",
                 status.manifest_path.display()
             ))
             .font(font::CAPTION)
@@ -1534,7 +1552,7 @@ fn confirm_flatpak_browser_modal(
 
     body = body.child(capabilities).child(boundaries);
 
-    let confirm_label = if status.uses_proxy {
+    let confirm_label = if uses_proxy {
         "Install manifest"
     } else {
         "Apply override & install"

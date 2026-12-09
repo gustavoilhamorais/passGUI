@@ -646,22 +646,27 @@ impl AppState {
 
     /// Confirms the Flatpak override dialog and installs integration for that single browser.
     pub fn confirm_install_flatpak_browser(&mut self) {
-        use super::{flatpak, hosts};
+        use super::flatpak::{self, FlatpakState, InstallExpectation};
+        use super::hosts;
         let Some(crate::app_state::ModalState::ConfirmFlatpakBrowser(status)) = self.modal.take()
         else {
             return;
         };
+        let expectation = InstallExpectation {
+            uses_proxy: matches!(status.state, FlatpakState::Proxy { .. }),
+            existing_override: status.existing_override.clone(),
+        };
         let result = hosts::home_dir()
             .ok_or_else(|| "$HOME isn't set".to_owned())
-            .and_then(|home| flatpak::install_flatpak(&home, status.app_id));
+            .and_then(|home| flatpak::install_flatpak(&home, status.app_id, Some(&expectation)));
         match result {
-            Ok(browser) => {
-                let msg = if status.uses_proxy {
-                    format!("passGUI can now be reached from {}", browser.name)
+            Ok(outcome) => {
+                let msg = if outcome.used_proxy {
+                    format!("passGUI can now be reached from {}", outcome.browser.name)
                 } else {
                     format!(
                         "Enabled {} — restart the browser to connect.",
-                        browser.name
+                        outcome.browser.name
                     )
                 };
                 self.set_toast(msg, false);

@@ -101,6 +101,11 @@ fn remote_scene(s: &mut AppState, kex: Option<&str>, advice: KexAdvice) {
     });
 }
 
+enum FlatpakCmd {
+    Install(String),
+    Uninstall(String),
+}
+
 struct Cli {
     background: bool,
     store: Option<PathBuf>,
@@ -108,9 +113,7 @@ struct Cli {
     export_iconset: Option<PathBuf>,
     /// `Some(true)` registers passGUI's browser extension host, `Some(false)` removes it.
     browser_hosts: Option<bool>,
-    /// `Some((true, app_id))` installs Flatpak integration for one allowlisted app-id;
-    /// `Some((false, app_id))` removes it surgically.
-    flatpak_host: Option<(bool, String)>,
+    flatpak_host: Option<FlatpakCmd>,
 }
 
 fn parse_cli() -> Cli {
@@ -120,7 +123,7 @@ fn parse_cli() -> Cli {
     let mut export_icons: Option<PathBuf> = None;
     let mut export_iconset: Option<PathBuf> = None;
     let mut browser_hosts: Option<bool> = None;
-    let mut flatpak_host: Option<(bool, String)> = None;
+    let mut flatpak_host: Option<FlatpakCmd> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -146,17 +149,18 @@ fn parse_cli() -> Cli {
             }
             "--install-browser-hosts" => browser_hosts = Some(true),
             "--uninstall-browser-hosts" => browser_hosts = Some(false),
-            "--install-flatpak-host" => {
-                if let Some(v) = args.get(i + 1) {
-                    flatpak_host = Some((true, v.clone()));
-                    i += 1;
-                }
-            }
-            "--uninstall-flatpak-host" => {
-                if let Some(v) = args.get(i + 1) {
-                    flatpak_host = Some((false, v.clone()));
-                    i += 1;
-                }
+            "--install-flatpak-host" | "--uninstall-flatpak-host" => {
+                let flag = args[i].as_str();
+                let Some(v) = args.get(i + 1).filter(|a| !a.starts_with('-')) else {
+                    eprintln!("passgui: {flag} needs an APP_ID");
+                    std::process::exit(2);
+                };
+                flatpak_host = Some(if flag == "--install-flatpak-host" {
+                    FlatpakCmd::Install(v.clone())
+                } else {
+                    FlatpakCmd::Uninstall(v.clone())
+                });
+                i += 1;
             }
             "--help" | "-h" => {
                 println!(
@@ -232,36 +236,46 @@ fn browser_hosts_cli(install: bool) -> i32 {
 }
 
 /// `--install-flatpak-host <APP_ID>` / `--uninstall-flatpak-host <APP_ID>`.
-fn flatpak_host_cli(install: bool, app_id: &str) -> i32 {
+fn flatpak_host_cli(cmd: &FlatpakCmd) -> i32 {
     use passgui::browser::{flatpak, hosts};
     let Some(home) = hosts::home_dir() else {
         eprintln!("passgui: $HOME isn't set");
         return 1;
     };
-    let result = if install {
-        flatpak::install_flatpak(&home, app_id)
-    } else {
-        flatpak::uninstall_flatpak(&home, app_id)
-    };
-    match result {
-        Ok(browser) if install => {
-            println!(
-                "Enabled passGUI integration for {} ({}). Start passGUI and restart the browser to connect.",
-                browser.name, browser.app_id
-            );
-            0
-        }
-        Ok(browser) => {
-            println!(
-                "Removed passGUI integration from {} ({}).",
-                browser.name, browser.app_id
-            );
-            0
-        }
-        Err(e) => {
-            eprintln!("passgui: {e}");
-            1
-        }
+    match cmd {
+        FlatpakCmd::Install(app_id) => match flatpak::install_flatpak(&home, app_id, None) {
+            Ok(outcome) if outcome.used_proxy => {
+                println!(
+                    "Enabled passGUI integration for {} ({}) via Firefox's native messaging proxy.",
+                    outcome.browser.name, outcome.browser.app_id
+                );
+                0
+            }
+            Ok(outcome) => {
+                println!(
+                    "Enabled passGUI integration for {} ({}). Start passGUI and restart the browser to connect.",
+                    outcome.browser.name, outcome.browser.app_id
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("passgui: {e}");
+                1
+            }
+        },
+        FlatpakCmd::Uninstall(app_id) => match flatpak::uninstall_flatpak(&home, app_id) {
+            Ok(browser) => {
+                println!(
+                    "Removed passGUI integration from {} ({}).",
+                    browser.name, browser.app_id
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("passgui: {e}");
+                1
+            }
+        },
     }
 }
 
@@ -315,8 +329,8 @@ fn main() {
         std::process::exit(browser_hosts_cli(install));
     }
 
-    if let Some((install, app_id)) = flatpak_host {
-        std::process::exit(flatpak_host_cli(install, &app_id));
+    if let Some(cmd) = flatpak_host {
+        std::process::exit(flatpak_host_cli(&cmd));
     }
 
     if let Some(dir) = export_iconset_dir {

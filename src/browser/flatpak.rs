@@ -3,25 +3,24 @@
 //! Design invariants:
 //! - Never uses `flatpak-spawn --host`, `--talk-name=org.freedesktop.Flatpak`, or
 //!   `org.freedesktop.NativeMessagingProxy`, and never edits Firefox `about:config`.
-//! - Closed allowlist of 6 Flatpak browser app-ids, confirmed installed via `flatpak info`.
+//! - Closed allowlist of 6 Flatpak browser app-ids, confirmed installed via `flatpak`.
 //! - Both Flatpak filesystem overrides are read-only (`:ro`):
 //!   - `xdg-run/passgui:ro`
 //!   - `xdg-data/passgui/native-host:ro`
-//! - Uses a surgical INI editor on `~/.local/share/flatpak/overrides/<app-id>` for both install
-//!   and uninstall (never `--reset` and never `--nofilesystem`).
+//! - Uses a surgical INI editor on `$FLATPAK_USER_DIR/overrides/<app-id>` (default
+//!   `$XDG_DATA_HOME/flatpak/overrides/<app-id>`) for both install and uninstall (never `--reset`
+//!   and never `--nofilesystem`).
 
 use super::hosts::{self, HOST_NAME};
+use std::collections::HashSet;
 use std::fs;
+use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Relay-only binary for sandboxed Flatpak browsers (no process spawning).
 pub const RELAY_BINARY: &str = "passgui-native-relay";
-
-/// Dedicated directory under `$HOME` exposed read-only to Flatpak browsers. Kept separate from
-/// `~/.local/share/passgui/bin`, which stores `passgui-launcher` for AppImage.
-pub const RELAY_SUBDIR: &str = ".local/share/passgui/native-host";
 
 /// Read-only bind-mount of passGUI's runtime socket directory.
 ///
@@ -30,11 +29,7 @@ pub const RELAY_SUBDIR: &str = ".local/share/passgui/native-host";
 /// `unlink`, and `bind` on the directory fail with `EROFS`. Do not "fix" this back to read-write.
 pub const SOCKET_OVERRIDE_TOKEN: &str = "xdg-run/passgui:ro";
 
-/// Legacy writable socket token: if already present in a user's override file, installing upgrades
-/// it in-place to [`SOCKET_OVERRIDE_TOKEN`].
-pub const SOCKET_OVERRIDE_WRITABLE_TOKEN: &str = "xdg-run/passgui";
-
-/// Read-only bind-mount of the dedicated relay directory.
+/// Read-only bind-mount of the dedicated relay directory (`$XDG_DATA_HOME/passgui/native-host`).
 pub const RELAY_OVERRIDE_TOKEN: &str = "xdg-data/passgui/native-host:ro";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,9 +46,30 @@ impl FlatpakBrowser {
         self.hosts_dir.join(format!("{HOST_NAME}.json"))
     }
 
+    /// The manifest path actually used for this browser: native Firefox's host manifest when
+    /// `uses_proxy` is true, else the Flatpak profile's `NativeMessagingHosts` manifest.
+    pub fn effective_manifest_path(&self, home: &Path, uses_proxy: bool) -> PathBuf {
+        if uses_proxy && self.firefox {
+            firefox_host_manifest_path(home)
+        } else {
+            self.manifest_path()
+        }
+    }
+
     pub fn override_path(&self, home: &Path) -> PathBuf {
         override_file_path(home, self.app_id)
     }
+}
+
+/// Integration state of one installed Flatpak browser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlatpakState {
+    NotEnabled,
+    Enabled,
+    /// Manifest exists, but one or both `:ro` override tokens are missing.
+    NeedsUpdate,
+    /// Firefox Flatpak with `xdg-native-messaging-proxy` already enabled by the user/distro.
+    Proxy { registered: bool },
 }
 
 /// What Settings → Browser integration and the per-browser confirmation dialog display.
@@ -61,16 +77,47 @@ impl FlatpakBrowser {
 pub struct FlatpakStatus {
     pub app_id: &'static str,
     pub name: &'static str,
-    pub firefox: bool,
-    /// Manifest is present and either the proxy is active or both `:ro` override tokens are set.
-    pub registered: bool,
-    /// Manifest is present, but override is missing `:ro` tokens or still has the writable token.
-    pub needs_upgrade: bool,
-    /// Firefox Flatpak already has `xdg-native-messaging-proxy` enabled by the user/distro.
-    pub uses_proxy: bool,
+    pub state: FlatpakState,
     pub override_path: PathBuf,
     pub override_diff: String,
+    /// Exact override content read when building the dialog preview, verified before applying.
+    pub existing_override: Option<String>,
     pub manifest_path: PathBuf,
+}
+
+/// Snapshot of what the confirmation dialog showed the user, verified before writing to disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallExpectation {
+    pub uses_proxy: bool,
+    pub existing_override: Option<String>,
+}
+
+/// What [`install_flatpak`] applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallOutcome {
+    pub browser: FlatpakBrowser,
+    pub used_proxy: bool,
+}
+
+/// Pure state derivation from `(manifest_exists, override_content, uses_proxy)`.
+pub fn derive_state(
+    manifest_exists: bool,
+    override_content: Option<&str>,
+    uses_proxy: bool,
+) -> FlatpakState {
+    if uses_proxy {
+        return FlatpakState::Proxy {
+            registered: manifest_exists,
+        };
+    }
+    if !manifest_exists {
+        return FlatpakState::NotEnabled;
+    }
+    if override_content.is_some_and(has_override_tokens) {
+        FlatpakState::Enabled
+    } else {
+        FlatpakState::NeedsUpdate
+    }
 }
 
 /// Closed allowlist of supported Flatpak browsers.
@@ -112,16 +159,46 @@ pub fn find_allowed(home: &Path, app_id: &str) -> Option<FlatpakBrowser> {
         .find(|b| b.app_id == app_id)
 }
 
+/// Resolves `$XDG_DATA_HOME` when non-empty and absolute, else `home/.local/share` — matching
+/// Flatpak's `g_get_user_data_dir()` for `xdg-data/...`.
+pub fn data_home(home: &Path) -> PathBuf {
+    env_abs_path("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"))
+}
+
+/// Resolves `$FLATPAK_USER_DIR` when non-empty and absolute, else `data_home(home)/flatpak`.
+pub fn flatpak_user_dir(home: &Path) -> PathBuf {
+    env_abs_path("FLATPAK_USER_DIR").unwrap_or_else(|| data_home(home).join("flatpak"))
+}
+
+fn env_abs_path(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
 pub fn override_file_path(home: &Path, app_id: &str) -> PathBuf {
-    home.join(".local/share/flatpak/overrides").join(app_id)
+    flatpak_user_dir(home).join("overrides").join(app_id)
 }
 
 pub fn relay_dest_dir(home: &Path) -> PathBuf {
-    home.join(RELAY_SUBDIR)
+    data_home(home).join("passgui/native-host")
 }
 
 pub fn relay_dest_path(home: &Path) -> PathBuf {
     relay_dest_dir(home).join(RELAY_BINARY)
+}
+
+/// Native Firefox host manifest path, resolved from [`hosts::known_browsers`].
+fn firefox_host_manifest_path(home: &Path) -> PathBuf {
+    hosts::known_browsers(home)
+        .into_iter()
+        .find(|b| b.firefox)
+        .map(|b| b.manifest_path())
+        .unwrap_or_else(|| {
+            home.join(".mozilla/native-messaging-hosts")
+                .join(format!("{HOST_NAME}.json"))
+        })
 }
 
 /// Finds `passgui-native-relay` installed next to the running `passgui` executable.
@@ -132,10 +209,12 @@ pub fn find_relay_source() -> Option<PathBuf> {
         .filter(|p| p.is_file())
 }
 
-/// Confirms `app_id` is actually installed in Flatpak (a leftover `~/.var/app/` folder is not
-/// enough to authorize an override).
-#[cfg(target_os = "linux")]
+/// Confirms `app_id` is installed in Flatpak (a leftover `~/.var/app/` folder is not enough to
+/// authorize an override).
 pub fn is_flatpak_installed(app_id: &str) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
     Command::new("flatpak")
         .args(["info", app_id])
         .stdin(Stdio::null())
@@ -145,37 +224,53 @@ pub fn is_flatpak_installed(app_id: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn is_flatpak_installed(_app_id: &str) -> bool {
-    false
+/// Lists all installed Flatpak application IDs in a single `flatpak list` invocation.
+fn installed_flatpak_ids() -> HashSet<String> {
+    if !cfg!(target_os = "linux") {
+        return HashSet::new();
+    }
+    let Ok(out) = Command::new("flatpak")
+        .args(["list", "--app", "--columns=application"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return HashSet::new();
+    };
+    if !out.status.success() {
+        return HashSet::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty())
+        .collect()
 }
 
 /// Returns `true` when Firefox Flatpak already has `xdg-native-messaging-proxy` installed,
 /// permitted in Flatpak, and enabled in at least one profile. passGUI never enables this proxy.
-#[cfg(target_os = "linux")]
 pub fn firefox_proxy_active(home: &Path) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
     let service = "org.freedesktop.NativeMessagingProxy.service";
     let service_exists = Path::new("/usr/share/dbus-1/services")
         .join(service)
         .is_file()
-        || home.join(".local/share/dbus-1/services").join(service).is_file();
+        || data_home(home)
+            .join("dbus-1/services")
+            .join(service)
+            .is_file();
     if !service_exists {
         return false;
     }
 
     let has_talk_in = |text: &str| {
-        let mut in_bus = false;
-        for raw in text.lines() {
-            let line = raw.trim();
-            if line.starts_with('[') && line.ends_with(']') {
-                in_bus = line == "[Session Bus Policy]";
-                continue;
-            }
-            if in_bus && line == "org.freedesktop.NativeMessagingProxy=talk" {
-                return true;
-            }
-        }
-        false
+        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        find_key(&lines, "[Session Bus Policy]", "org.freedesktop.NativeMessagingProxy")
+            .and_then(|span| span.key_line)
+            .and_then(|idx| lines[idx].split_once('='))
+            .is_some_and(|(_, v)| v.trim() == "talk")
     };
 
     let static_perms = Command::new("flatpak")
@@ -196,11 +291,6 @@ pub fn firefox_proxy_active(home: &Path) -> bool {
     firefox_profile_enables_proxy(&home.join(".var/app/org.mozilla.firefox/.mozilla/firefox"))
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn firefox_proxy_active(_home: &Path) -> bool {
-    false
-}
-
 fn firefox_profile_enables_proxy(profiles_root: &Path) -> bool {
     let Ok(entries) = fs::read_dir(profiles_root) else {
         return false;
@@ -216,9 +306,6 @@ fn firefox_profile_enables_proxy(profiles_root: &Path) -> bool {
                 continue;
             };
             for line in content.lines() {
-                if !line.contains(pref) {
-                    continue;
-                }
                 if let Some((_, rest)) = line.split_once(pref) {
                     let val: String = rest
                         .chars()
@@ -235,37 +322,29 @@ fn firefox_profile_enables_proxy(profiles_root: &Path) -> bool {
     false
 }
 
-/// Detects installed Flatpak browsers from the closed allowlist and builds their status.
-#[cfg(target_os = "linux")]
+/// Detects installed Flatpak browsers from the closed allowlist using a single `flatpak list` call.
 pub fn detect_statuses(home: &Path) -> Vec<FlatpakStatus> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let installed = installed_flatpak_ids();
+    if installed.is_empty() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for browser in known_flatpaks(home) {
-        if !is_flatpak_installed(browser.app_id) {
+        if !installed.contains(browser.app_id) {
             continue;
         }
         let uses_proxy = browser.firefox && firefox_proxy_active(home);
         let override_path = browser.override_path(home);
         let existing_override = fs::read_to_string(&override_path).ok();
-        let manifest_path = if uses_proxy {
-            home.join(".mozilla/native-messaging-hosts")
-                .join(format!("{HOST_NAME}.json"))
-        } else {
-            browser.manifest_path()
-        };
-        let manifest_exists = manifest_path.is_file();
-        let (registered, needs_upgrade) = if uses_proxy {
-            (manifest_exists, false)
-        } else {
-            let has_tokens = existing_override
-                .as_deref()
-                .is_some_and(has_override_tokens);
-            let has_writable = existing_override
-                .as_deref()
-                .is_some_and(has_writable_socket_token);
-            let reg = manifest_exists && has_tokens && !has_writable;
-            let upgrade = manifest_exists && (!has_tokens || has_writable);
-            (reg, upgrade)
-        };
+        let manifest_path = browser.effective_manifest_path(home, uses_proxy);
+        let state = derive_state(
+            manifest_path.is_file(),
+            existing_override.as_deref(),
+            uses_proxy,
+        );
         let override_diff = if uses_proxy {
             String::new()
         } else {
@@ -274,26 +353,56 @@ pub fn detect_statuses(home: &Path) -> Vec<FlatpakStatus> {
         out.push(FlatpakStatus {
             app_id: browser.app_id,
             name: browser.name,
-            firefox: browser.firefox,
-            registered,
-            needs_upgrade,
-            uses_proxy,
+            state,
             override_path,
             override_diff,
+            existing_override,
             manifest_path,
         });
     }
     out
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn detect_statuses(_home: &Path) -> Vec<FlatpakStatus> {
-    Vec::new()
+// ---------------------------------------------------------------------------
+// Single surgical INI scanner & editor for Flatpak overrides
+// ---------------------------------------------------------------------------
+
+struct KeySpan {
+    section_start: usize,
+    section_end: usize,
+    /// Index of the last matching `key=` line inside `section` (matching GKeyFile semantics).
+    key_line: Option<usize>,
 }
 
-// ---------------------------------------------------------------------------
-// Surgical INI editor for ~/.local/share/flatpak/overrides/<app-id>
-// ---------------------------------------------------------------------------
+fn find_key(lines: &[String], section: &str, key: &str) -> Option<KeySpan> {
+    let mut section_start: Option<usize> = None;
+    let mut section_end: usize = lines.len();
+    let mut key_line: Option<usize> = None;
+
+    for (i, raw) in lines.iter().enumerate() {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if section_start.is_some() {
+                section_end = i;
+                break;
+            }
+            if trimmed == section {
+                section_start = Some(i);
+            }
+        } else if section_start.is_some()
+            && let Some((k, _)) = trimmed.split_once('=')
+            && k.trim() == key
+        {
+            key_line = Some(i);
+        }
+    }
+
+    section_start.map(|start| KeySpan {
+        section_start: start,
+        section_end,
+        key_line,
+    })
+}
 
 fn parse_fs_tokens(val: &str) -> Vec<String> {
     val.split(';')
@@ -309,71 +418,30 @@ fn format_fs_tokens(tokens: &[String]) -> String {
     s
 }
 
-/// Returns `true` if `[Context] filesystems=` contains both required `:ro` tokens and does not
-/// contain the legacy writable `xdg-run/passgui` token.
+fn read_context_filesystems(content: &str) -> Option<Vec<String>> {
+    let lines: Vec<String> = content.lines().map(str::to_owned).collect();
+    let idx = find_key(&lines, "[Context]", "filesystems")?.key_line?;
+    let val = lines[idx].split_once('=').map_or("", |(_, v)| v);
+    Some(parse_fs_tokens(val))
+}
+
+/// Returns `true` if `[Context] filesystems=` contains both required `:ro` tokens.
 pub fn has_override_tokens(existing: &str) -> bool {
     let Some(tokens) = read_context_filesystems(existing) else {
         return false;
     };
     tokens.iter().any(|t| t == SOCKET_OVERRIDE_TOKEN)
         && tokens.iter().any(|t| t == RELAY_OVERRIDE_TOKEN)
-        && !tokens.iter().any(|t| t == SOCKET_OVERRIDE_WRITABLE_TOKEN)
 }
 
-/// Returns `true` if `[Context] filesystems=` contains the legacy writable `xdg-run/passgui`.
-pub fn has_writable_socket_token(existing: &str) -> bool {
-    read_context_filesystems(existing)
-        .is_some_and(|tokens| tokens.iter().any(|t| t == SOCKET_OVERRIDE_WRITABLE_TOKEN))
-}
-
-fn read_context_filesystems(content: &str) -> Option<Vec<String>> {
-    let mut in_context = false;
-    for raw in content.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') && line.ends_with(']') {
-            in_context = line == "[Context]";
-            continue;
-        }
-        if in_context
-            && let Some((k, v)) = line.split_once('=')
-            && k.trim() == "filesystems"
-        {
-            return Some(parse_fs_tokens(v));
-        }
-    }
-    None
-}
-
-/// Adds `xdg-run/passgui:ro` and `xdg-data/passgui/native-host:ro` to `[Context] filesystems=`,
-/// replacing any legacy writable `xdg-run/passgui` token in place while preserving all other
-/// sections, keys, comments, and unrelated filesystem tokens.
+/// Appends `xdg-run/passgui:ro` and `xdg-data/passgui/native-host:ro` to `[Context] filesystems=`
+/// if not already present, preserving all other sections, keys, comments, and user tokens intact.
 pub fn apply_override_ini(existing: Option<&str>) -> String {
     let content = existing.unwrap_or("");
     let mut lines: Vec<String> = content.lines().map(str::to_owned).collect();
+    let span = find_key(&lines, "[Context]", "filesystems");
 
-    let mut context_start: Option<usize> = None;
-    let mut context_end: usize = lines.len();
-    let mut fs_line_idx: Option<usize> = None;
-
-    for (i, raw) in lines.iter().enumerate() {
-        let trimmed = raw.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            if context_start.is_some() {
-                context_end = i;
-                break;
-            }
-            if trimmed == "[Context]" {
-                context_start = Some(i);
-            }
-        } else if context_start.is_some()
-            && let Some((k, _)) = trimmed.split_once('=')
-            && k.trim() == "filesystems"
-        {
-            fs_line_idx = Some(i);
-        }
-    }
-
-    let mut tokens = match fs_line_idx {
+    let mut tokens = match span.as_ref().and_then(|s| s.key_line) {
         Some(idx) => {
             let val = lines[idx].split_once('=').map_or("", |(_, v)| v);
             parse_fs_tokens(val)
@@ -381,41 +449,39 @@ pub fn apply_override_ini(existing: Option<&str>) -> String {
         None => Vec::new(),
     };
 
-    // Replace legacy writable token in-place, deduplicating.
-    let mut deduped: Vec<String> = Vec::with_capacity(tokens.len() + 2);
-    for t in tokens.drain(..) {
-        let normalized = if t == SOCKET_OVERRIDE_WRITABLE_TOKEN {
-            SOCKET_OVERRIDE_TOKEN.to_owned()
-        } else {
-            t
-        };
-        if !deduped.contains(&normalized) {
-            deduped.push(normalized);
-        }
-    }
     for req in [SOCKET_OVERRIDE_TOKEN, RELAY_OVERRIDE_TOKEN] {
-        if !deduped.iter().any(|t| t == req) {
-            deduped.push(req.to_owned());
+        if !tokens.iter().any(|t| t == req) {
+            tokens.push(req.to_owned());
         }
     }
 
-    let new_fs_line = format!("filesystems={}", format_fs_tokens(&deduped));
+    let new_fs_line = format!("filesystems={}", format_fs_tokens(&tokens));
 
-    if let Some(idx) = fs_line_idx {
-        lines[idx] = new_fs_line;
-    } else if let Some(start) = context_start {
-        // Insert before trailing blank lines of [Context].
-        let mut insert_at = context_end;
-        while insert_at > start + 1 && lines[insert_at - 1].trim().is_empty() {
-            insert_at -= 1;
+    match span {
+        Some(KeySpan {
+            key_line: Some(idx),
+            ..
+        }) => {
+            lines[idx] = new_fs_line;
         }
-        lines.insert(insert_at, new_fs_line);
-    } else {
-        if !lines.is_empty() && !lines.last().unwrap().trim().is_empty() {
-            lines.push(String::new());
+        Some(KeySpan {
+            section_start,
+            section_end,
+            key_line: None,
+        }) => {
+            let mut insert_at = section_end;
+            while insert_at > section_start + 1 && lines[insert_at - 1].trim().is_empty() {
+                insert_at -= 1;
+            }
+            lines.insert(insert_at, new_fs_line);
         }
-        lines.push("[Context]".to_owned());
-        lines.push(new_fs_line);
+        None => {
+            if !lines.is_empty() && !lines.last().unwrap().trim().is_empty() {
+                lines.push(String::new());
+            }
+            lines.push("[Context]".to_owned());
+            lines.push(new_fs_line);
+        }
     }
 
     let mut out = lines.join("\n");
@@ -428,30 +494,11 @@ pub fn apply_override_ini(existing: Option<&str>) -> String {
 /// returns `None` if no meaningful content remains (so the caller deletes the file).
 pub fn remove_override_ini(existing: &str) -> Option<String> {
     let mut lines: Vec<String> = existing.lines().map(str::to_owned).collect();
+    let mut span = find_key(&lines, "[Context]", "filesystems");
 
-    let mut context_start: Option<usize> = None;
-    let mut context_end: usize = lines.len();
-    let mut fs_line_idx: Option<usize> = None;
-
-    for (i, raw) in lines.iter().enumerate() {
-        let trimmed = raw.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            if context_start.is_some() {
-                context_end = i;
-                break;
-            }
-            if trimmed == "[Context]" {
-                context_start = Some(i);
-            }
-        } else if context_start.is_some()
-            && let Some((k, _)) = trimmed.split_once('=')
-            && k.trim() == "filesystems"
-        {
-            fs_line_idx = Some(i);
-        }
-    }
-
-    if let Some(idx) = fs_line_idx {
+    if let Some(ref mut s) = span
+        && let Some(idx) = s.key_line
+    {
         let val = lines[idx].split_once('=').map_or("", |(_, v)| v);
         let remaining: Vec<String> = parse_fs_tokens(val)
             .into_iter()
@@ -459,23 +506,21 @@ pub fn remove_override_ini(existing: &str) -> Option<String> {
             .collect();
         if remaining.is_empty() {
             lines.remove(idx);
-            context_end -= 1;
+            s.section_end -= 1;
         } else {
             lines[idx] = format!("filesystems={}", format_fs_tokens(&remaining));
         }
     }
 
-    // If [Context] has no remaining key=value lines or comments, remove the section header.
-    if let Some(start) = context_start {
-        let has_body = lines[start + 1..context_end]
+    if let Some(s) = span {
+        let has_body = lines[s.section_start + 1..s.section_end]
             .iter()
             .any(|l| !l.trim().is_empty());
         if !has_body {
-            lines.drain(start..context_end);
+            lines.drain(s.section_start..s.section_end);
         }
     }
 
-    // Trim leading/trailing blank lines; if nothing remains, delete the file.
     while lines.first().is_some_and(|l| l.trim().is_empty()) {
         lines.remove(0);
     }
@@ -491,124 +536,79 @@ pub fn remove_override_ini(existing: &str) -> Option<String> {
     Some(out)
 }
 
-/// Human-readable diff preview of the exact `[Context]` override change shown before applying.
+/// Exact line diff between `existing` and `apply_override_ini(existing)`, derived directly from
+/// the real output that will be written to disk.
 pub fn override_diff(existing: Option<&str>) -> String {
-    let existing_str = existing.unwrap_or("");
-    let had_context = existing_str.lines().any(|l| l.trim() == "[Context]");
-    let existing_tokens = read_context_filesystems(existing_str).unwrap_or_default();
+    let before = existing.unwrap_or("");
+    let after = apply_override_ini(existing);
+    let old_lines: Vec<&str> = before.lines().collect();
+    let new_lines: Vec<&str> = after.lines().collect();
 
-    let mut lines = Vec::new();
-    if had_context {
-        lines.push("  [Context]".to_owned());
-    } else {
-        lines.push("+ [Context]".to_owned());
-    }
-    if existing_tokens.iter().any(|t| t == SOCKET_OVERRIDE_WRITABLE_TOKEN) {
-        lines.push(format!("- filesystems={SOCKET_OVERRIDE_WRITABLE_TOKEN}"));
-    }
-    let mut added = Vec::new();
-    for req in [SOCKET_OVERRIDE_TOKEN, RELAY_OVERRIDE_TOKEN] {
-        if !existing_tokens.iter().any(|t| t == req) {
-            added.push(req);
-        }
-    }
-    if added.is_empty() {
-        lines.push(format!(
-            "  filesystems={SOCKET_OVERRIDE_TOKEN};{RELAY_OVERRIDE_TOKEN};"
-        ));
-    } else {
-        for tok in added {
-            lines.push(format!("+ filesystems+={tok}"));
-        }
-    }
-    lines.join("\n")
-}
-
-// ---------------------------------------------------------------------------
-// Pure-Rust noexec mount check (/proc/self/mountinfo) + relay staging
-// ---------------------------------------------------------------------------
-
-fn unescape_mountinfo_path(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let bytes = raw.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' && i + 3 < bytes.len() {
-            let oct = &raw[i + 1..i + 4];
-            if oct.bytes().all(|b| matches!(b, b'0'..=b'7'))
-                && let Ok(val) = u8::from_str_radix(oct, 8)
-            {
-                out.push(val as char);
-                i += 4;
-                continue;
-            }
-        }
-        out.push(bytes[i] as char);
-        i += 1;
-    }
-    out
-}
-
-/// Parses Linux `/proc/self/mountinfo` and returns `true` if the longest matching mount point for
-/// `canonical_path` has the `noexec` option (in either per-mount or superblock options).
-pub fn mountinfo_is_noexec(mountinfo: &str, canonical_path: &Path) -> bool {
-    let mut best_len: usize = 0;
-    let mut best_noexec = false;
-
-    for line in mountinfo.lines() {
-        let fields: Vec<&str> = line.split(' ').collect();
-        if fields.len() < 7 {
-            continue;
-        }
-        let mount_point_str = unescape_mountinfo_path(fields[4]);
-        let mount_point = Path::new(&mount_point_str);
-        if !canonical_path.starts_with(mount_point) {
-            continue;
-        }
-        let len = mount_point_str.len();
-        if len < best_len {
-            continue;
-        }
-        let mount_opts = fields[5];
-        let super_opts = fields
-            .iter()
-            .position(|&f| f == "-")
-            .and_then(|sep| fields.get(sep + 3).copied())
-            .unwrap_or("");
-        let is_noexec = mount_opts.split(',').any(|o| o == "noexec")
-            || super_opts.split(',').any(|o| o == "noexec");
-        best_len = len;
-        best_noexec = is_noexec;
-    }
-
-    best_noexec
-}
-
-fn check_dir_not_noexec(dir: &Path) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+    // Common prefix and suffix isolate the exact changed hunk (at most 1-3 lines).
+    let mut prefix = 0;
+    while prefix < old_lines.len()
+        && prefix < new_lines.len()
+        && old_lines[prefix] == new_lines[prefix]
     {
-        if let Ok(canon) = fs::canonicalize(dir)
-            && let Ok(info) = fs::read_to_string("/proc/self/mountinfo")
-            && mountinfo_is_noexec(&info, &canon)
-        {
-            return Err(format!(
-                "{} is mounted noexec; passGUI cannot run {} there.",
-                dir.display(),
-                RELAY_BINARY
-            ));
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old_lines.len() - prefix
+        && suffix < new_lines.len() - prefix
+        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+
+    let mut out = Vec::new();
+    if prefix > 0 {
+        out.push(format!("  {}", old_lines[prefix - 1]));
+    }
+    for line in &old_lines[prefix..old_lines.len() - suffix] {
+        out.push(format!("- {line}"));
+    }
+    for line in &new_lines[prefix..new_lines.len() - suffix] {
+        out.push(format!("+ {line}"));
+    }
+    if out.is_empty() {
+        for line in &new_lines {
+            out.push(format!("  {line}"));
         }
     }
-    let _ = dir;
+    out.join("\n")
+}
+
+// ---------------------------------------------------------------------------
+// Relay staging, atomic writes, install & uninstall
+// ---------------------------------------------------------------------------
+
+fn temp_sibling(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_else(|| "file".into());
+    path.with_file_name(format!(".{name}.passgui-{}.tmp", std::process::id()))
+}
+
+fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
+    }
+    let tmp = temp_sibling(path);
+    if let Err(e) = fs::write(&tmp, content) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("writing {}: {e}", path.display()));
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("installing {}: {e}", path.display()));
+    }
     Ok(())
 }
 
-fn own_uid(home: &Path) -> u32 {
-    fs::metadata(home).map_or(0, |m| m.uid())
-}
-
-/// Copies `source` atomically into `~/.local/share/passgui/native-host/passgui-native-relay`,
-/// enforces mode `0755`, checks that the mount is not `noexec`, verifies ownership/permissions,
-/// and runs `--check` to ensure the binary executes cleanly. Never falls back to `~/.var/app/...`.
+/// Copies `source` atomically into `$XDG_DATA_HOME/passgui/native-host/passgui-native-relay`,
+/// enforces mode `0755`, verifies regular file + user ownership, and runs `--check` (catching
+/// `noexec` mounts via `PermissionDenied`). Never falls back to `~/.var/app/...`.
 pub fn stage_relay(home: &Path, source: &Path) -> Result<PathBuf, String> {
     if !source.is_file() {
         return Err(format!(
@@ -618,26 +618,34 @@ pub fn stage_relay(home: &Path, source: &Path) -> Result<PathBuf, String> {
     }
     let dir = relay_dest_dir(home);
     fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
-    check_dir_not_noexec(&dir)?;
 
     let dest = relay_dest_path(home);
-    let tmp = dir.join(format!("{RELAY_BINARY}.tmp"));
-    fs::copy(source, &tmp).map_err(|e| format!("copying {RELAY_BINARY}: {e}"))?;
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("setting permissions on {RELAY_BINARY}: {e}"))?;
-    fs::rename(&tmp, &dest).map_err(|e| format!("installing {RELAY_BINARY}: {e}"))?;
+    let tmp = temp_sibling(&dest);
+    if let Err(e) = fs::copy(source, &tmp) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("copying {RELAY_BINARY}: {e}"));
+    }
+    if let Err(e) = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("setting permissions on {RELAY_BINARY}: {e}"));
+    }
+    if let Err(e) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("installing {RELAY_BINARY}: {e}"));
+    }
 
+    let uid = passgui_ipc::own_uid_for(home)
+        .map_err(|e| format!("reading uid of {}: {e}", home.display()))?;
     let meta = fs::symlink_metadata(&dest)
         .map_err(|e| format!("checking {}: {e}", dest.display()))?;
-    let uid = own_uid(home);
-    if !meta.file_type().is_file() || (uid != 0 && meta.uid() != uid) {
+    if !meta.file_type().is_file() || meta.uid() != uid {
         return Err(format!(
             "{} must be a regular file owned by you.",
             dest.display()
         ));
     }
     let mode = meta.mode() & 0o777;
-    if mode != 0o755 || mode & 0o022 != 0 {
+    if mode != 0o755 {
         return Err(format!(
             "{} has unexpected permissions {:04o} (expected 0755).",
             dest.display(),
@@ -645,13 +653,31 @@ pub fn stage_relay(home: &Path, source: &Path) -> Result<PathBuf, String> {
         ));
     }
 
-    let check = Command::new(&dest)
-        .arg("--check")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|e| format!("running {} --check: {e}", dest.display()))?;
+    // On Linux, another thread spawning a subprocess while `tmp` was open for writing can briefly
+    // trigger `ETXTBSY` (`ExecutableFileBusy`) right after rename; retry briefly only for that.
+    let mut attempt = 0;
+    let check = loop {
+        match Command::new(&dest)
+            .arg("--check")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            Ok(status) => break status,
+            Err(e) if e.kind() == io::ErrorKind::ExecutableFileBusy && attempt < 5 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                return Err(format!(
+                    "{} cannot be executed (directory may be mounted noexec): {e}",
+                    dest.display()
+                ));
+            }
+            Err(e) => return Err(format!("running {} --check: {e}", dest.display())),
+        }
+    };
     if !check.success() {
         return Err(format!(
             "{} failed its self-check (exit {}).",
@@ -663,115 +689,170 @@ pub fn stage_relay(home: &Path, source: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("creating {}: {e}", parent.display()))?;
-    }
-    let tmp = path.with_extension("passgui-tmp");
-    fs::write(&tmp, content).map_err(|e| format!("writing {}: {e}", path.display()))?;
-    fs::rename(&tmp, path).map_err(|e| format!("installing {}: {e}", path.display()))
-}
-
 /// Installs Flatpak integration for a single allowlisted `app_id`.
-pub fn install_flatpak(home: &Path, app_id: &str) -> Result<FlatpakBrowser, String> {
+///
+/// When `expected` is `Some` (GUI confirmation dialog), verifies that neither the proxy state nor
+/// the override file changed since the dialog was shown before modifying anything.
+pub fn install_flatpak(
+    home: &Path,
+    app_id: &str,
+    expected: Option<&InstallExpectation>,
+) -> Result<InstallOutcome, String> {
     let browser = find_allowed(home, app_id)
         .ok_or_else(|| format!("{app_id} is not a supported Flatpak browser."))?;
     if !is_flatpak_installed(app_id) {
         return Err(format!("{} ({app_id}) isn't installed in Flatpak.", browser.name));
     }
-    if browser.firefox && firefox_proxy_active(home) {
+    let uses_proxy = browser.firefox && firefox_proxy_active(home);
+    if let Some(exp) = expected
+        && exp.uses_proxy != uses_proxy
+    {
+        return Err(
+            "Flatpak configuration changed while the dialog was open; review it again.".into(),
+        );
+    }
+    if uses_proxy {
         let host = hosts::host_binary(home)?;
-        let hosts_dir = home.join(".mozilla/native-messaging-hosts");
-        fs::create_dir_all(&hosts_dir)
-            .and_then(|()| {
-                fs::write(
-                    hosts_dir.join(format!("{HOST_NAME}.json")),
-                    hosts::manifest(&host, true),
-                )
-            })
-            .map_err(|e| format!("{}: {e}", browser.name))?;
-        return Ok(browser);
+        install_proxy(home, &browser, &host)?;
+        return Ok(InstallOutcome {
+            browser,
+            used_proxy: true,
+        });
     }
     let relay_source = find_relay_source().ok_or_else(|| {
-        format!("{RELAY_BINARY} isn't installed next to passGUI. Install passGUI from its package, or build it with cargo.")
+        format!(
+            "{RELAY_BINARY} isn't installed next to passGUI. Install passGUI from its package, or build it with cargo."
+        )
     })?;
-    install_flatpak_with(home, app_id, &relay_source, |_| true)
+    install_override(
+        home,
+        &browser,
+        &relay_source,
+        expected.map(|e| e.existing_override.as_deref()),
+    )?;
+    Ok(InstallOutcome {
+        browser,
+        used_proxy: false,
+    })
 }
 
-/// Core Flatpak installer with injectable `relay_source` and `check_installed` for testing.
-///
-/// Order: stage relay binary → write surgical override → write manifest.
-/// If writing the manifest fails, the override is rolled back to its exact previous state.
-pub fn install_flatpak_with(
+fn install_proxy(home: &Path, browser: &FlatpakBrowser, host: &Path) -> Result<(), String> {
+    let manifest_path = browser.effective_manifest_path(home, true);
+    write_atomic(&manifest_path, &hosts::manifest(host, true))
+        .map_err(|e| format!("{}: {e}", browser.name))
+}
+
+/// Order: verify snapshot → stage relay binary → write surgical override → write manifest.
+/// If writing the manifest fails, rolls back the override and reports any rollback error.
+fn install_override(
     home: &Path,
-    app_id: &str,
+    browser: &FlatpakBrowser,
     relay_source: &Path,
-    check_installed: impl Fn(&str) -> bool,
-) -> Result<FlatpakBrowser, String> {
-    let browser = find_allowed(home, app_id)
-        .ok_or_else(|| format!("{app_id} is not a supported Flatpak browser."))?;
-    if !check_installed(app_id) {
-        return Err(format!("{} ({app_id}) isn't installed in Flatpak.", browser.name));
+    expected_override: Option<Option<&str>>,
+) -> Result<(), String> {
+    let override_path = browser.override_path(home);
+    let previous_override = fs::read_to_string(&override_path).ok();
+    if let Some(exp) = expected_override
+        && previous_override.as_deref() != exp
+    {
+        return Err(
+            "Flatpak override changed while the dialog was open; review it again.".into(),
+        );
     }
 
     let relay = stage_relay(home, relay_source)?;
 
-    let override_path = browser.override_path(home);
-    let previous_override = fs::read_to_string(&override_path).ok();
     let updated_override = apply_override_ini(previous_override.as_deref());
     write_atomic(&override_path, &updated_override)?;
 
-    let manifest_result = fs::create_dir_all(&browser.hosts_dir).and_then(|()| {
-        fs::write(
-            browser.manifest_path(),
-            hosts::manifest(&relay, browser.firefox),
-        )
-    });
-
-    if let Err(e) = manifest_result {
-        // Roll back override to exact previous state.
-        match previous_override {
-            Some(prev) => {
-                let _ = write_atomic(&override_path, &prev);
-            }
-            None => {
-                let _ = fs::remove_file(&override_path);
-            }
-        }
-        return Err(format!("{}: {e}", browser.name));
+    let manifest_path = browser.manifest_path();
+    if let Err(e) = write_atomic(&manifest_path, &hosts::manifest(&relay, browser.firefox)) {
+        let rollback_err = match previous_override {
+            Some(prev) => write_atomic(&override_path, &prev).err(),
+            None => fs::remove_file(&override_path).err().map(|re| re.to_string()),
+        };
+        return match rollback_err {
+            Some(re) => Err(format!(
+                "{}: {e} (also failed to roll back {}: {re})",
+                browser.name,
+                override_path.display()
+            )),
+            None => Err(format!("{}: {e}", browser.name)),
+        };
     }
 
-    Ok(browser)
+    Ok(())
 }
 
-/// Surgically removes passGUI's manifest and only passGUI's two override tokens for `app_id`.
-/// Leaves `~/.local/share/passgui/native-host/passgui-native-relay` intact (it belongs to passGUI).
+/// Surgically removes passGUI's manifest and (in override mode) only passGUI's two override tokens
+/// for `app_id`. Leaves `passgui-native-relay` intact (it belongs to passGUI).
 pub fn uninstall_flatpak(home: &Path, app_id: &str) -> Result<FlatpakBrowser, String> {
     let browser = find_allowed(home, app_id)
         .ok_or_else(|| format!("{app_id} is not a supported Flatpak browser."))?;
+    let uses_proxy = browser.firefox && firefox_proxy_active(home);
+    uninstall_browser(home, &browser, uses_proxy)?;
+    Ok(browser)
+}
 
-    let manifest = browser.manifest_path();
+fn uninstall_browser(home: &Path, browser: &FlatpakBrowser, uses_proxy: bool) -> Result<(), String> {
+    let manifest = browser.effective_manifest_path(home, uses_proxy);
     if manifest.is_file() {
         fs::remove_file(&manifest).map_err(|e| format!("{}: {e}", browser.name))?;
     }
 
-    let override_path = browser.override_path(home);
-    if let Ok(existing) = fs::read_to_string(&override_path) {
-        match remove_override_ini(&existing) {
-            Some(updated) => write_atomic(&override_path, &updated)?,
-            None => {
-                fs::remove_file(&override_path)
-                    .map_err(|e| format!("removing {}: {e}", override_path.display()))?;
+    if !uses_proxy {
+        let override_path = browser.override_path(home);
+        if let Ok(existing) = fs::read_to_string(&override_path) {
+            match remove_override_ini(&existing) {
+                Some(updated) => write_atomic(&override_path, &updated)?,
+                None => {
+                    fs::remove_file(&override_path)
+                        .map_err(|e| format!("removing {}: {e}", override_path.display()))?;
+                }
             }
         }
     }
 
-    Ok(browser)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn make_fake_relay(dir: &Path) -> PathBuf {
+        let p = dir.join("src-relay");
+        fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    fn derive_state_covers_every_branch() {
+        let valid_ov = apply_override_ini(None);
+        assert_eq!(derive_state(false, None, false), FlatpakState::NotEnabled);
+        assert_eq!(
+            derive_state(false, Some(&valid_ov), false),
+            FlatpakState::NotEnabled
+        );
+        assert_eq!(
+            derive_state(true, Some(&valid_ov), false),
+            FlatpakState::Enabled
+        );
+        assert_eq!(derive_state(true, None, false), FlatpakState::NeedsUpdate);
+        assert_eq!(
+            derive_state(true, Some("[Context]\nfilesystems=xdg-run/passgui:ro;\n"), false),
+            FlatpakState::NeedsUpdate
+        );
+        assert_eq!(
+            derive_state(false, None, true),
+            FlatpakState::Proxy { registered: false }
+        );
+        assert_eq!(
+            derive_state(true, None, true),
+            FlatpakState::Proxy { registered: true }
+        );
+    }
 
     #[test]
     fn ini_apply_creates_and_is_idempotent() {
@@ -781,12 +862,11 @@ mod tests {
             "[Context]\nfilesystems=xdg-run/passgui:ro;xdg-data/passgui/native-host:ro;\n"
         );
         assert!(has_override_tokens(&first));
-        assert!(!has_writable_socket_token(&first));
         assert_eq!(apply_override_ini(Some(&first)), first);
     }
 
     #[test]
-    fn ini_apply_preserves_unrelated_settings_and_upgrades_writable_token() {
+    fn ini_apply_and_remove_preserve_user_writable_token_and_other_settings() {
         let existing = "\
 # user comment
 [Context]
@@ -796,16 +876,18 @@ filesystems=xdg-download;xdg-run/passgui;
 [Environment]
 MOZ_ENABLE_WAYLAND=1
 ";
-        assert!(has_writable_socket_token(existing));
         let updated = apply_override_ini(Some(existing));
         assert!(updated.contains("# user comment"));
         assert!(updated.contains("sockets=wayland;"));
         assert!(updated.contains("MOZ_ENABLE_WAYLAND=1"));
         assert!(updated.contains(
-            "filesystems=xdg-download;xdg-run/passgui:ro;xdg-data/passgui/native-host:ro;"
+            "filesystems=xdg-download;xdg-run/passgui;xdg-run/passgui:ro;xdg-data/passgui/native-host:ro;"
         ));
-        assert!(!has_writable_socket_token(&updated));
         assert!(has_override_tokens(&updated));
+
+        // Round-trip uninstall restores the user's original tokens byte-for-byte.
+        let restored = remove_override_ini(&updated).unwrap();
+        assert_eq!(restored, existing);
     }
 
     #[test]
@@ -826,6 +908,7 @@ FOO=bar
         assert!(after.contains("filesystems=xdg-download;"));
         assert!(after.contains("FOO=bar"));
         assert!(!after.contains("passgui"));
+        // Guard against `--nofilesystem`-style negation tokens (`!xdg-run/passgui`).
         assert!(!after.contains('!'));
     }
 
@@ -844,74 +927,141 @@ FOO=bar
     }
 
     #[test]
-    fn mountinfo_detects_noexec_in_mount_and_super_options_and_longest_prefix() {
-        let sample = "\
-22 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw
-55 22 0:40 / /home/gus/.local/share rw,noexec,relatime - tmpfs tmpfs rw
-56 22 0:41 / /home/gus/my\\040dir rw,relatime - ext4 /dev/sda2 rw,noexec
-";
-        assert!(!mountinfo_is_noexec(sample, Path::new("/home/gus/other")));
-        assert!(mountinfo_is_noexec(
-            sample,
-            Path::new("/home/gus/.local/share/passgui/native-host")
-        ));
-        assert!(mountinfo_is_noexec(
-            sample,
-            Path::new("/home/gus/my dir/sub")
-        ));
+    fn override_diff_matches_real_apply_override_ini_output() {
+        let cases: [Option<&str>; 4] = [
+            None,
+            Some("[Context]\nsockets=wayland;\n"),
+            Some("[Context]\nfilesystems=xdg-download;\n"),
+            Some("[Context]\nfilesystems=xdg-download;xdg-run/passgui;\n"),
+        ];
+        for existing in cases {
+            let after = apply_override_ini(existing);
+            let diff = override_diff(existing);
+            // Every `+ ` line in the diff must appear verbatim in `apply_override_ini`, and no
+            // pseudo-syntax like `filesystems+=` may appear.
+            assert!(!diff.contains("filesystems+="), "pseudo-syntax in {diff}");
+            for line in diff.lines() {
+                if let Some(added) = line.strip_prefix("+ ") {
+                    assert!(
+                        after.lines().any(|l| l == added),
+                        "added line {added:?} missing from real output:\n{after}"
+                    );
+                } else if let Some(removed) = line.strip_prefix("- ") {
+                    assert!(
+                        existing.unwrap_or("").lines().any(|l| l == removed),
+                        "removed line {removed:?} missing from input"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn temp_sibling_preserves_dotted_app_id() {
+        let p = Path::new("/tmp/overrides/com.google.Chrome");
+        let tmp = temp_sibling(p);
+        let name = tmp.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with(".com.google.Chrome.passgui-"));
+        assert!(name.ends_with(".tmp"));
     }
 
     #[test]
     fn rejects_unknown_app_id_even_if_var_app_dir_exists() {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir_all(home.path().join(".var/app/evil.App/config")).unwrap();
-        let fake_relay = home.path().join("relay");
-        fs::write(&fake_relay, "#!/bin/sh\nexit 0\n").unwrap();
-
-        let err = install_flatpak_with(home.path(), "evil.App", &fake_relay, |_| true).unwrap_err();
+        let err = install_flatpak(home.path(), "evil.App", None).unwrap_err();
         assert!(err.contains("not a supported Flatpak browser"));
     }
 
     #[test]
-    fn install_uninstall_and_rollback_on_manifest_failure() {
+    fn install_and_surgical_uninstall_preserves_user_override() {
         let home = tempfile::tempdir().unwrap();
         let h = home.path();
+        let fake_relay = make_fake_relay(h);
+        let browser = find_allowed(h, "com.google.Chrome").unwrap();
 
-        let fake_relay = h.join("src-relay");
-        fs::write(&fake_relay, "#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&fake_relay, fs::Permissions::from_mode(0o755)).unwrap();
-
-        // Pre-existing user override that must be preserved.
-        let ov_path = override_file_path(h, "com.google.Chrome");
+        let ov_path = browser.override_path(h);
         fs::create_dir_all(ov_path.parent().unwrap()).unwrap();
-        fs::write(&ov_path, "[Context]\nsockets=wayland;\n").unwrap();
+        let initial = "[Context]\nsockets=wayland;\nfilesystems=xdg-run/passgui;\n";
+        fs::write(&ov_path, initial).unwrap();
 
-        let browser =
-            install_flatpak_with(h, "com.google.Chrome", &fake_relay, |_| true).unwrap();
+        install_override(h, &browser, &fake_relay, Some(Some(initial))).unwrap();
         assert!(browser.manifest_path().is_file());
         assert!(relay_dest_path(h).is_file());
         let ov = fs::read_to_string(&ov_path).unwrap();
         assert!(ov.contains("sockets=wayland;"));
         assert!(has_override_tokens(&ov));
 
-        // Uninstall removes manifest and our tokens, keeps sockets=wayland; and keeps relay binary.
-        uninstall_flatpak(h, "com.google.Chrome").unwrap();
+        uninstall_browser(h, &browser, false).unwrap();
         assert!(!browser.manifest_path().is_file());
         assert!(relay_dest_path(h).is_file());
-        let ov_after = fs::read_to_string(&ov_path).unwrap();
-        assert!(ov_after.contains("sockets=wayland;"));
-        assert!(!ov_after.contains("passgui"));
+        assert_eq!(fs::read_to_string(&ov_path).unwrap(), initial);
+    }
 
-        // Rollback test: make hosts_dir a regular file so manifest creation fails.
+    #[test]
+    fn install_rolls_back_override_when_manifest_write_fails() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let fake_relay = make_fake_relay(h);
         let brave = find_allowed(h, "com.brave.Browser").unwrap();
+
+        // Make hosts_dir a regular file so manifest creation fails.
         fs::create_dir_all(brave.hosts_dir.parent().unwrap()).unwrap();
         fs::write(&brave.hosts_dir, "blocker").unwrap();
-        let err =
-            install_flatpak_with(h, "com.brave.Browser", &fake_relay, |_| true).unwrap_err();
-        assert!(err.contains("Brave (Flatpak)"));
+
+        let err = install_override(h, &brave, &fake_relay, Some(None)).unwrap_err();
+        assert!(err.contains("Brave (Flatpak)"), "unexpected error: {err}");
         assert!(
-            !override_file_path(h, "com.brave.Browser").exists(),
+            !brave.override_path(h).exists(),
             "override must be rolled back when manifest write fails"
+        );
+    }
+
+    #[test]
+    fn install_aborts_when_override_drifted_after_preview() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let fake_relay = make_fake_relay(h);
+        let chrome = find_allowed(h, "com.google.Chrome").unwrap();
+
+        let ov_path = chrome.override_path(h);
+        fs::create_dir_all(ov_path.parent().unwrap()).unwrap();
+        fs::write(&ov_path, "[Context]\nsockets=x11;\n").unwrap();
+
+        // Dialog previewed `None`, but the file changed on disk before clicking Apply.
+        let err = install_override(h, &chrome, &fake_relay, Some(None)).unwrap_err();
+        assert!(err.contains("changed while the dialog was open"));
+        assert!(!chrome.manifest_path().is_file());
+    }
+
+    #[test]
+    fn firefox_proxy_install_and_uninstall_round_trip() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let firefox = find_allowed(h, "org.mozilla.firefox").unwrap();
+        let fake_host = h.join("passgui-native-host");
+        fs::write(&fake_host, b"").unwrap();
+
+        let manifest = firefox.effective_manifest_path(h, true);
+        assert_eq!(manifest, firefox_host_manifest_path(h));
+        assert_eq!(
+            derive_state(manifest.is_file(), None, true),
+            FlatpakState::Proxy { registered: false }
+        );
+
+        install_proxy(h, &firefox, &fake_host).unwrap();
+        assert!(manifest.is_file());
+        assert!(!firefox.override_path(h).exists());
+        assert_eq!(
+            derive_state(manifest.is_file(), None, true),
+            FlatpakState::Proxy { registered: true }
+        );
+
+        uninstall_browser(h, &firefox, true).unwrap();
+        assert!(!manifest.is_file());
+        assert_eq!(
+            derive_state(manifest.is_file(), None, true),
+            FlatpakState::Proxy { registered: false }
         );
     }
 }

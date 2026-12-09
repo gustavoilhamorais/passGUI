@@ -847,7 +847,7 @@ fn a_maximized_window_is_restored() {
 
 #[test]
 fn flatpak_browser_card_opens_confirmation_dialog_and_cancels_back_to_settings() {
-    use passgui::browser::flatpak::{FlatpakStatus, override_diff};
+    use passgui::browser::flatpak::{FlatpakState, FlatpakStatus, override_diff};
     use passgui::browser::hosts::Setup;
     use std::path::PathBuf;
 
@@ -860,14 +860,12 @@ fn flatpak_browser_card_opens_confirmation_dialog_and_cancels_back_to_settings()
         flatpak: vec![FlatpakStatus {
             app_id: "com.google.Chrome",
             name: "Google Chrome (Flatpak)",
-            firefox: false,
-            registered: false,
-            needs_upgrade: false,
-            uses_proxy: false,
+            state: FlatpakState::NotEnabled,
             override_path: PathBuf::from(
                 "/home/demo/.local/share/flatpak/overrides/com.google.Chrome",
             ),
             override_diff: override_diff(None),
+            existing_override: None,
             manifest_path: PathBuf::from(
                 "/home/demo/.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts/io.github.passgui.json",
             ),

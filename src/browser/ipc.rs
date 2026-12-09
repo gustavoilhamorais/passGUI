@@ -11,43 +11,17 @@
 //! passGUI.
 
 use super::protocol::{Envelope, Outbox, code};
+pub use passgui_ipc::{MAX_FRAME, connect, own_uid, read_frame, socket_path, write_frame};
 use serde_json::{Value, json};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-
-/// passGUI's requests and responses are small; anything bigger is refused.
-pub const MAX_FRAME: usize = 1024 * 1024;
-
-/// `PASSGUI_SOCKET`, else `$XDG_RUNTIME_DIR/passgui/passgui.sock` on Linux and
-/// `$TMPDIR/passgui/passgui.sock` on macOS (both private to the user). Without a runtime
-/// directory, `/tmp/passgui-<uid>/` stands in.
-pub fn socket_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("PASSGUI_SOCKET").filter(|p| !p.is_empty()) {
-        return PathBuf::from(p);
-    }
-    let dir = if cfg!(target_os = "macos") {
-        std::env::temp_dir().join("passgui")
-    } else if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").filter(|p| !p.is_empty()) {
-        PathBuf::from(run).join("passgui")
-    } else {
-        std::env::temp_dir().join(format!("passgui-{}", own_uid()))
-    };
-    dir.join("passgui.sock")
-}
-
-/// The user's uid, read from their home directory (std has no safe `getuid`).
-fn own_uid() -> u32 {
-    std::env::var_os("HOME")
-        .and_then(|h| fs::metadata(h).ok())
-        .map_or(0, |m| m.uid())
-}
 
 /// Makes the socket's directory, or checks the one there: it must be the user's and closed to
 /// everyone else, or a local attacker could have planted it.
@@ -68,8 +42,8 @@ fn prepare_dir(dir: &Path) -> io::Result<()> {
         Err(e) => return Err(e),
     }
     let meta = fs::symlink_metadata(dir)?;
-    let home_uid = own_uid();
-    if !meta.is_dir() || (home_uid != 0 && meta.uid() != home_uid) {
+    let home_uid = own_uid()?;
+    if !meta.is_dir() || meta.uid() != home_uid {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!("{} isn't a directory of yours", dir.display()),
@@ -99,35 +73,6 @@ pub fn listen(path: &Path) -> io::Result<UnixListener> {
     let listener = UnixListener::bind(path)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     Ok(listener)
-}
-
-pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
-    let mut len = [0u8; 4];
-    match r.read_exact(&mut len) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(e),
-    }
-    let len = u32::from_ne_bytes(len) as usize;
-    if len > MAX_FRAME {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "message too large",
-        ));
-    }
-    let mut body = vec![0u8; len];
-    r.read_exact(&mut body)?;
-    Ok(Some(body))
-}
-
-pub fn write_frame(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
-    let len = u32::try_from(body.len())
-        .ok()
-        .filter(|&l| l as usize <= MAX_FRAME)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "message too large"))?;
-    w.write_all(&len.to_ne_bytes())?;
-    w.write_all(body)?;
-    w.flush()
 }
 
 /// Accepts connections on a thread of its own and hands every request to `dispatch` with the
@@ -192,37 +137,6 @@ fn connection<D: Fn(Envelope, Outbox)>(mut stream: UnixStream, conn: u64, dispat
         }
     }
     let _ = stream.shutdown(std::net::Shutdown::Read);
-}
-
-/// Connects to the passGUI listening at `path`, once the socket is shown to be the user's own:
-/// a socket of theirs, in a directory of theirs that no one else can enter. Where that
-/// directory sits in a shared place (`/tmp/passgui-<uid>`), another user could have made it
-/// first and listened there for the browser's requests, and answered them; passGUI itself
-/// refuses to listen in such a directory, so this side refuses to talk to it.
-pub fn connect(path: &Path) -> io::Result<UnixStream> {
-    check_private(path)?;
-    UnixStream::connect(path)
-}
-
-fn check_private(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::FileTypeExt;
-    let refuse = |what: &str| {
-        Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("{} {what}", path.display()),
-        ))
-    };
-    let uid = own_uid();
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let d = fs::symlink_metadata(dir)?;
-    if !d.is_dir() || d.uid() != uid || d.mode() & 0o077 != 0 {
-        return refuse("isn't in a directory only you can enter");
-    }
-    let s = fs::symlink_metadata(path)?;
-    if !s.file_type().is_socket() || s.uid() != uid {
-        return refuse("isn't a socket of yours");
-    }
-    Ok(())
 }
 
 /// Sends one request to the passGUI listening at `path` and waits up to `timeout` for its

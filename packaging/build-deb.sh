@@ -12,11 +12,6 @@ echo "==> Building release binary (version $VERSION, arch $ARCH)..."
 cd "$ROOT_DIR"
 cargo build --release
 
-MUSL_TARGET="$(uname -m)-unknown-linux-musl"
-echo "==> Building static musl passgui-native-relay ($MUSL_TARGET)..."
-RUSTFLAGS="-C target-feature=+crt-static" \
-  cargo build --release -p passgui-native-relay --target "$MUSL_TARGET"
-
 rm -rf "$STAGE_DIR"
 mkdir -p \
   "$STAGE_DIR/DEBIAN" \
@@ -30,7 +25,7 @@ mkdir -p \
 install -m 0755 "$ROOT_DIR/target/release/passgui" "$STAGE_DIR/usr/bin/passgui"
 # What browsers start for passGUI's extension (README, "Browser extension").
 install -m 0755 "$ROOT_DIR/target/release/passgui-native-host" "$STAGE_DIR/usr/bin/passgui-native-host"
-install -m 0755 "$ROOT_DIR/target/$MUSL_TARGET/release/passgui-native-relay" "$STAGE_DIR/usr/bin/passgui-native-relay"
+"$ROOT_DIR/packaging/build-relay.sh" "$STAGE_DIR/usr/bin/passgui-native-relay"
 install -m 0644 "$ROOT_DIR/packaging/passgui.desktop" "$STAGE_DIR/usr/share/applications/passgui.desktop"
 install -m 0644 "$ROOT_DIR/packaging/passgui.metainfo.xml" "$STAGE_DIR/usr/share/metainfo/io.github.passgui.metainfo.xml"
 install -m 0644 "$ROOT_DIR/LICENSE" "$STAGE_DIR/usr/share/doc/$PKG_NAME/copyright"

@@ -7,4 +7,8 @@ description = "Minimal relay-only Native Messaging host for sandboxed Flatpak br
 publish = false
 
 [dependencies]
+passgui-ipc = { path = "../passgui-ipc" }
+
+[dev-dependencies]
 serde_json = "1"
+tempfile = "3"
