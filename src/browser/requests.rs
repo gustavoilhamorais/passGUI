@@ -160,6 +160,16 @@ impl AppState {
                 reply.ok(json!({}));
             }
             _ if !self.has_vault() => reply.err(code::NO_VAULT, "passGUI has no vault set up yet."),
+            request => {
+                self.resync_entries();
+                self.handle_vault_request(request, reply);
+            }
+        }
+    }
+
+    /// The requests that read the store's entries.
+    fn handle_vault_request(&mut self, request: Request, reply: Reply) {
+        match request {
             Request::ListLogins { url } => self.list_logins(&url, reply),
             Request::Fill { url, path } => self.begin_fill(&url, path, reply),
             Request::WebauthnGet {
@@ -172,6 +182,10 @@ impl AppState {
                 client_data_json,
                 options,
             } => self.begin_create(origin, &client_data_json, options, reply),
+            // Answered by handle_browser_request before the store is read.
+            Request::Hello | Request::Status | Request::Show | Request::Cancel { .. } => {
+                reply.err(code::BAD_REQUEST, "Not a store request.")
+            }
         }
     }
 
@@ -216,14 +230,16 @@ impl AppState {
             .into_iter()
             .filter_map(|path| {
                 let meta = self.entries.iter().find(|e| e.path == path)?;
-                let username = index
-                    .and_then(|i| i.entries.get(&path))
-                    .and_then(|r| r.username.clone());
+                let record = index.and_then(|i| i.entries.get(&path));
+                let username = record.and_then(|r| r.username.clone());
+                // Unknown (null) until passGUI has read the entry.
+                let otp = record.map(|r| r.otp);
                 Some(json!({
                     "path": path,
                     "name": meta.name,
                     "folder": meta.folder,
                     "username": username,
+                    "otp": otp,
                 }))
             })
             .collect();
@@ -443,6 +459,8 @@ impl AppState {
                         allow,
                         verification,
                         confirm: format!("sign in to {site} with a passkey"),
+                        deadline: prompt.deadline,
+                        touch_id: self.passkey_touch_id,
                         reply: prompt.reply,
                     },
                 )));
@@ -473,6 +491,8 @@ impl AppState {
                         client_data_hash: prompt.client_data_hash,
                         verification,
                         confirm: format!("save a passkey for {site}"),
+                        deadline: prompt.deadline,
+                        touch_id: self.passkey_touch_id,
                         reply: prompt.reply,
                     },
                 )));
@@ -552,8 +572,17 @@ fn deadline(timeout_ms: Option<u64>) -> Instant {
     Instant::now() + timeout
 }
 
+/// A name the site sent, on one line: control characters become spaces (the entry's
+/// serializer does the same, so a line break can't add a line to the entry either way).
 fn non_empty(s: Option<String>) -> Option<String> {
-    s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+    s.map(|s| {
+        s.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    })
+    .filter(|s| !s.is_empty())
 }
 
 /// Two base64url credential IDs name the same credential (padding and all).

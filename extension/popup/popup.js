@@ -67,6 +67,8 @@ function row(login, locked) {
   li.querySelector(".name").textContent = login.name;
   li.querySelector(".detail").textContent = [login.username, login.folder].filter(Boolean).join(" · ");
   const busy = (flag) => li.querySelectorAll("button").forEach((b) => (b.disabled = flag));
+  // passGUI says whether the entry has a one-time code once it has read it (null until then).
+  li.querySelector(".copy-totp").hidden = login.otp === false;
 
   li.querySelector(".fill").addEventListener("click", async () => {
     busy(true);

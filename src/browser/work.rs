@@ -10,7 +10,7 @@ use crate::totp::TotpConfig;
 use crate::vault::PassBackend;
 use crate::worker::WorkerResponse;
 use serde_json::json;
-use std::time::UNIX_EPOCH;
+use std::time::{Instant, UNIX_EPOCH};
 
 #[derive(Debug)]
 pub struct SignIn {
@@ -21,6 +21,10 @@ pub struct SignIn {
     pub verification: Verification,
     /// Shown by Touch ID on macOS.
     pub confirm: String,
+    /// The site's deadline: Touch ID gives up with it.
+    pub deadline: Instant,
+    /// Ask for Touch ID (see `AppState::passkey_touch_id`).
+    pub touch_id: bool,
     pub reply: Reply,
 }
 
@@ -36,6 +40,10 @@ pub struct Creation {
     pub client_data_hash: [u8; 32],
     pub verification: Verification,
     pub confirm: String,
+    /// The site's deadline: Touch ID gives up with it.
+    pub deadline: Instant,
+    /// Ask for Touch ID (see `AppState::passkey_touch_id`).
+    pub touch_id: bool,
     pub reply: Reply,
 }
 
@@ -65,13 +73,15 @@ impl Outcome {
     }
 }
 
-/// On macOS, where Touch ID is set up, approving in passGUI also takes a touch.
-fn touch_confirms(reason: &str) -> bool {
+/// On macOS, where Touch ID is set up, approving in passGUI also takes a touch, until the
+/// site stops waiting: past `deadline` the sheet is taken down and the request fails.
+fn touch_confirms(reason: &str, deadline: Instant) -> bool {
     #[cfg(target_os = "macos")]
     if passgui_touchid::biometrics_available() {
-        return passgui_touchid::confirm(reason);
+        let left = deadline.saturating_duration_since(Instant::now());
+        return !left.is_zero() && passgui_touchid::confirm(reason, left);
     }
-    let _ = reason;
+    let _ = (reason, deadline);
     true
 }
 
@@ -103,9 +113,11 @@ fn sign_in_outcome(backend: &PassBackend, req: SignIn) -> Outcome {
         allow,
         verification,
         confirm,
+        deadline,
+        touch_id,
         reply,
     } = req;
-    if !touch_confirms(&confirm) {
+    if touch_id && !touch_confirms(&confirm, deadline) {
         reply.err(code::NOT_ALLOWED, "Touch ID was cancelled.");
         return Outcome::failed(path, "Sign-in cancelled");
     }
@@ -173,10 +185,12 @@ fn create_outcome(backend: &PassBackend, req: Creation) -> Outcome {
         client_data_hash,
         verification,
         confirm,
+        deadline,
+        touch_id,
         reply,
     } = req;
     let path = target.path().to_owned();
-    if !touch_confirms(&confirm) {
+    if touch_id && !touch_confirms(&confirm, deadline) {
         reply.err(code::NOT_ALLOWED, "Touch ID was cancelled.");
         return Outcome::failed(path, "Passkey not saved");
     }

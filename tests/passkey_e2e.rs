@@ -71,7 +71,8 @@ fn store() -> (TempDir, PassBackend) {
 
 fn runtime(backend: &PassBackend) -> Runtime<AppState> {
     // No worker: requests run at once, so every step is deterministic.
-    let state = AppState::new(backend.clone(), None);
+    let mut state = AppState::new(backend.clone(), None);
+    state.passkey_touch_id = false;
     let env = Env {
         system_dark: true,
         scale: 1.0,
@@ -488,7 +489,9 @@ fn fills_only_logins_for_the_page() {
         &mut rt,
         json!({ "type": "list_logins", "url": "https://webauthn.io/" }),
     );
-    assert_eq!(browser.answer()["logins"][0]["username"], "alice");
+    let indexed = browser.answer();
+    assert_eq!(indexed["logins"][0]["username"], "alice");
+    assert_eq!(indexed["logins"][0]["otp"], true, "{indexed}");
 
     browser.send(
         &mut rt,
@@ -500,6 +503,30 @@ fn fills_only_logins_for_the_page() {
         json!({ "type": "list_logins", "url": "https://evil.example/" }),
     );
     assert_eq!(browser.answer()["logins"], json!([]));
+}
+
+#[test]
+fn offers_logins_added_outside_passgui() {
+    let (_tmp, backend) = store();
+    let mut rt = runtime(&backend);
+    let mut browser = Browser::new();
+
+    // `pass insert` in a terminal while passGUI runs: no refresh in between.
+    backend
+        .insert_multiline("websites/localhost", "devpw\nlogin: dev\n", false)
+        .unwrap();
+    browser.send(
+        &mut rt,
+        json!({ "type": "list_logins", "url": "http://localhost:3000/login" }),
+    );
+    let list = browser.answer();
+    assert_eq!(list["logins"][0]["path"], "websites/localhost", "{list}");
+
+    browser.send(
+        &mut rt,
+        json!({ "type": "fill", "url": "http://localhost:3000/login", "path": "websites/localhost" }),
+    );
+    assert_eq!(browser.answer()["password"], "devpw");
 }
 
 #[test]

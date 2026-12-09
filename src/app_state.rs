@@ -262,6 +262,9 @@ pub struct AppState {
     pub focus_search_pending: bool,
     pub worker: Option<VaultWorker>,
     pub sync_backend: Option<PassBackend>,
+    /// Approving a passkey also takes Touch ID where the Mac has it. Tests turn it off: a
+    /// Mac running them would otherwise wait on the system sheet.
+    pub passkey_touch_id: bool,
     /// The launch splash is covering the window (windowed launches only).
     pub splash: bool,
     /// Frame time of the splash's first poll, which starts its clock.
@@ -330,6 +333,7 @@ impl AppState {
             focus_search_pending: false,
             worker,
             sync_backend,
+            passkey_touch_id: true,
             splash: false,
             splash_t0: None,
             unlock: UnlockStatus::default(),
@@ -432,6 +436,7 @@ impl AppState {
             focus_search_pending: false,
             worker: None,
             sync_backend: None,
+            passkey_touch_id: true,
             splash: false,
             splash_t0: None,
             unlock: UnlockStatus::default(),
@@ -454,6 +459,29 @@ impl AppState {
             ThemeMode::System => system_dark,
             ThemeMode::Dark => true,
             ThemeMode::Light => false,
+        }
+    }
+
+    fn set_entries(&mut self, list: Vec<VaultEntryMeta>) {
+        self.entries = list;
+        self.folders = build_folder_tree(&self.entries);
+        self.rebuild_filter();
+        let entries = std::mem::take(&mut self.entries);
+        self.update_site_index(|idx| idx.retain_existing(&entries));
+        self.entries = entries;
+    }
+
+    /// Re-reads the store's entry names when they changed on disk (`pass insert` in a
+    /// terminal, `pass git pull`), so the browser sees them without a refresh. A filesystem
+    /// walk: nothing is decrypted.
+    pub fn resync_entries(&mut self) {
+        let Some(dir) = self.store_dir.as_deref() else {
+            return;
+        };
+        if let Ok(list) = crate::vault::list_store(dir)
+            && list != self.entries
+        {
+            self.set_entries(list);
         }
     }
 
@@ -681,14 +709,7 @@ impl AppState {
             WorkerResponse::VaultRefreshed { entries, git } => {
                 self.git_status = git;
                 match entries {
-                    Ok(list) => {
-                        self.entries = list;
-                        self.folders = build_folder_tree(&self.entries);
-                        self.rebuild_filter();
-                        let entries = std::mem::take(&mut self.entries);
-                        self.update_site_index(|idx| idx.retain_existing(&entries));
-                        self.entries = entries;
-                    }
+                    Ok(list) => self.set_entries(list),
                     Err(e) => self.set_toast(format!("Failed to index vault: {e}"), true),
                 }
             }

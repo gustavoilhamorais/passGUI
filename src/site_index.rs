@@ -47,6 +47,9 @@ pub struct IndexedEntry {
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passkey: Option<IndexedPasskey>,
+    /// The entry has a one-time code (`otpauth://` or `totp:`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub otp: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +164,7 @@ impl StoreIndex {
                     hosts,
                     username: entry.username.clone(),
                     passkey,
+                    otp: entry.totp.is_some(),
                 },
             );
         }
@@ -243,10 +247,11 @@ impl StoreIndex {
                     .entries
                     .get(&meta.path)
                     .is_some_and(|r| r.hosts.iter().any(|h| same_site(h)));
-                let by_path = meta
-                    .path
-                    .split('/')
-                    .any(|seg| seg.contains('.') && same_site(&seg.to_ascii_lowercase()));
+                // A segment names a site when it's a hostname: it has a dot, or is localhost.
+                let by_path = meta.path.split('/').any(|seg| {
+                    let seg = seg.to_ascii_lowercase();
+                    (seg.contains('.') || seg == "localhost") && same_site(&seg)
+                });
                 by_url || by_path
             })
             .map(|meta| meta.path.clone())
@@ -411,6 +416,20 @@ mod tests {
             vec!["websites/github.com", "github.com/alice", "work/sso"]
         );
         assert!(idx.login_candidates("co.uk", &vault).is_empty());
+    }
+
+    #[test]
+    fn login_candidates_match_localhost_by_path() {
+        let idx = StoreIndex::default();
+        let vault = [
+            meta("websites/localhost", 1),
+            meta("dev/app.localhost/alice", 1),
+            meta("websites/localhost.example.com", 1),
+            meta("notes/localhostess", 1),
+        ];
+        let both = vec!["websites/localhost", "dev/app.localhost/alice"];
+        assert_eq!(idx.login_candidates("localhost", &vault), both);
+        assert_eq!(idx.login_candidates("app.localhost", &vault), both);
     }
 
     #[test]

@@ -332,6 +332,7 @@ fn registers_and_signs_in(browser: Browser, program: &str) {
     // passGUI, listening where the native host will look for it.
     let (socket, inbox) = listen(root.path());
     let mut state = AppState::new(backend.clone(), None);
+    state.passkey_touch_id = false;
 
     let (results_tx, results) = mpsc::channel();
     let port = serve_site(results_tx);

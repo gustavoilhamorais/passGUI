@@ -194,10 +194,41 @@ fn connection<D: Fn(Envelope, Outbox)>(mut stream: UnixStream, conn: u64, dispat
     let _ = stream.shutdown(std::net::Shutdown::Read);
 }
 
+/// Connects to the passGUI listening at `path`, once the socket is shown to be the user's own:
+/// a socket of theirs, in a directory of theirs that no one else can enter. Where that
+/// directory sits in a shared place (`/tmp/passgui-<uid>`), another user could have made it
+/// first and listened there for the browser's requests, and answered them; passGUI itself
+/// refuses to listen in such a directory, so this side refuses to talk to it.
+pub fn connect(path: &Path) -> io::Result<UnixStream> {
+    check_private(path)?;
+    UnixStream::connect(path)
+}
+
+fn check_private(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::FileTypeExt;
+    let refuse = |what: &str| {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} {what}", path.display()),
+        ))
+    };
+    let uid = own_uid();
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let d = fs::symlink_metadata(dir)?;
+    if !d.is_dir() || d.uid() != uid || d.mode() & 0o077 != 0 {
+        return refuse("isn't in a directory only you can enter");
+    }
+    let s = fs::symlink_metadata(path)?;
+    if !s.file_type().is_socket() || s.uid() != uid {
+        return refuse("isn't a socket of yours");
+    }
+    Ok(())
+}
+
 /// Sends one request to the passGUI listening at `path` and waits up to `timeout` for its
 /// answer. `None` when nobody answers.
 pub fn request(path: &Path, body: &Value, timeout: Duration) -> Option<Value> {
-    let mut stream = UnixStream::connect(path).ok()?;
+    let mut stream = connect(path).ok()?;
     stream.set_read_timeout(Some(timeout)).ok()?;
     stream.set_write_timeout(Some(timeout)).ok()?;
     write_frame(&mut stream, &serde_json::to_vec(body).ok()?).ok()?;
@@ -263,6 +294,34 @@ mod tests {
 
         let second = listen(&path).unwrap_err();
         assert_eq!(second.kind(), io::ErrorKind::AddrInUse);
+    }
+
+    #[test]
+    fn a_socket_others_can_reach_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        let path = run.join("passgui.sock");
+        let listener = listen(&path).unwrap();
+        serve(listener, |env: Envelope, out: Outbox| {
+            super::super::protocol::Reply::new(env.id, out).ok(json!({}));
+        });
+        let ping = json!({ "id": 1, "type": "status" });
+        assert!(request(&path, &ping, Duration::from_secs(5)).is_some());
+
+        // A directory others can enter: someone else may have made it, or put the socket there.
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+        let err = connect(&path).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(request(&path, &ping, Duration::from_secs(5)).is_none());
+
+        // Not a socket.
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
+        let file = run.join("not-a-socket");
+        fs::write(&file, b"").unwrap();
+        assert_eq!(
+            connect(&file).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 
     #[test]

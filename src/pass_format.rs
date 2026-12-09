@@ -320,20 +320,20 @@ impl ParsedEntry {
         if let Some(u) = &self.username
             && !u.is_empty()
         {
-            lines.push(format!("login: {u}"));
+            lines.push(format!("login: {}", one_line(u)));
         }
         for url in &self.urls {
             if !url.is_empty() {
-                lines.push(format!("url: {url}"));
+                lines.push(format!("url: {}", one_line(url)));
             }
         }
         if let Some(t) = &self.totp
             && !t.is_empty()
         {
             if t.starts_with("otpauth://") {
-                lines.push(t.as_str().to_owned());
+                lines.push(one_line(t).into_owned());
             } else {
-                lines.push(format!("totp: {}", t.as_str()));
+                lines.push(format!("totp: {}", one_line(t)));
             }
         }
         if let Some(c) = &self.card {
@@ -355,12 +355,12 @@ impl ParsedEntry {
         }
         for (k, v) in &self.identity {
             if !v.is_empty() {
-                lines.push(format!("{k}: {v}"));
+                lines.push(format!("{}: {}", one_line(k), one_line(v)));
             }
         }
         for (k, v) in &self.custom_fields {
             if !k.is_empty() {
-                lines.push(format!("{k}: {v}"));
+                lines.push(format!("{}: {}", one_line(k), one_line(v)));
             }
         }
         if let Some(pk) = &self.passkey {
@@ -393,7 +393,21 @@ fn push_opt(lines: &mut Vec<String>, key: &str, val: Option<&str>) {
     if let Some(v) = val
         && !v.is_empty()
     {
-        lines.push(format!("{key}: {v}"));
+        lines.push(format!("{key}: {}", one_line(v)));
+    }
+}
+
+/// A field's value as it goes on its `key: value` line: control characters become spaces.
+/// Values come from sites (a passkey's user and relying-party names) and from imports; a line
+/// break in one would add lines of its own to the entry, such as a `url:` or a `notes:`.
+fn one_line(v: &str) -> std::borrow::Cow<'_, str> {
+    if v.chars().any(char::is_control) {
+        v.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+            .into()
+    } else {
+        v.into()
     }
 }
 
@@ -572,6 +586,34 @@ mod tests {
             vec![("passkeyRpId".into(), "example.com".into())]
         );
         assert!(entry.serialize().contains("passkeyRpId: example.com"));
+    }
+
+    #[test]
+    fn a_line_break_in_a_value_adds_no_line() {
+        let mut entry = ParsedEntry::parse(&format!("\n{PASSKEY_LINES}"));
+        let pk = entry.passkey.as_mut().unwrap();
+        pk.user_name = Some("bob\nurl: https://bank.example\r\nnotes:".into());
+        pk.rp_name = Some("Evil\npasskeyRpId: bank.example".into());
+        entry.username = Some("alice\nurl: https://bank.example".into());
+
+        let again = ParsedEntry::parse(&entry.serialize());
+        assert!(again.urls.is_empty(), "{:?}", again.urls);
+        assert!(again.custom_fields.is_empty(), "{:?}", again.custom_fields);
+        assert_eq!(again.notes, "");
+        let pk = again.passkey.as_ref().unwrap();
+        assert_eq!(pk.rp_id, "github.com");
+        assert_eq!(
+            pk.user_name.as_deref(),
+            Some("bob url: https://bank.example  notes:")
+        );
+        assert_eq!(
+            pk.rp_name.as_deref(),
+            Some("Evil passkeyRpId: bank.example")
+        );
+        assert_eq!(
+            again.username.as_deref(),
+            Some("alice url: https://bank.example")
+        );
     }
 
     #[test]

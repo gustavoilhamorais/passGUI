@@ -26,7 +26,11 @@ mod macos {
     use std::io::{self, BufRead, BufReader, Write};
     use std::path::PathBuf;
     use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+    use std::time::Duration;
     use zeroize::Zeroizing;
+
+    /// How long the Touch ID sheet waits for a GPG passphrase unlock.
+    const TOUCH_ID_TIMEOUT: Duration = Duration::from_secs(120);
 
     /// pinentry-mac locations, after `PASSGUI_PINENTRY_FALLBACK`.
     const FALLBACKS: &[&str] = &[
@@ -116,7 +120,7 @@ mod macos {
             if !self.trusted {
                 return None;
             }
-            passgui_touchid::confirm(reason)
+            passgui_touchid::confirm(reason, TOUCH_ID_TIMEOUT)
                 .then(|| keychain::get(keygrip))
                 .flatten()
         }
@@ -183,27 +187,6 @@ mod macos {
         Some(PathBuf::from(String::from_utf8(buf).ok()?))
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::is_trusted_gpg_agent;
-        use std::path::Path;
-
-        #[test]
-        fn trusts_gpg_agent_only_from_gnupg_installs() {
-            assert!(is_trusted_gpg_agent(Path::new(
-                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg-agent"
-            )));
-            assert!(is_trusted_gpg_agent(Path::new("/usr/local/MacGPG2/bin/gpg-agent")));
-            assert!(!is_trusted_gpg_agent(Path::new("/tmp/evil/gpg-agent")));
-            assert!(!is_trusted_gpg_agent(Path::new(
-                "/opt/homebrew/Cellar/gnupg/../../../tmp/evil/gpg-agent"
-            )));
-            assert!(!is_trusted_gpg_agent(Path::new(
-                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg"
-            )));
-        }
-    }
-
     pub fn run() -> i32 {
         let stdin = io::stdin();
         let mut stdout = io::stdout();
@@ -234,6 +217,27 @@ mod macos {
                 eprintln!("passgui-pinentry: {e}");
                 1
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::is_trusted_gpg_agent;
+        use std::path::Path;
+
+        #[test]
+        fn trusts_gpg_agent_only_from_gnupg_installs() {
+            assert!(is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg-agent"
+            )));
+            assert!(is_trusted_gpg_agent(Path::new("/usr/local/MacGPG2/bin/gpg-agent")));
+            assert!(!is_trusted_gpg_agent(Path::new("/tmp/evil/gpg-agent")));
+            assert!(!is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/../../../tmp/evil/gpg-agent"
+            )));
+            assert!(!is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg"
+            )));
         }
     }
 }

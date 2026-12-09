@@ -130,13 +130,7 @@ impl PassBackend {
 
     /// Zero-decryption filesystem walk for `*.gpg` entries, matching `pass` rules.
     pub fn list_entries(&self) -> Result<Vec<VaultEntryMeta>, String> {
-        if !self.store_dir.exists() {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        walk_store(&self.store_dir, &self.store_dir, &mut out)?;
-        out.sort_by_key(|a| a.path.to_ascii_lowercase());
-        Ok(out)
+        list_store(&self.store_dir)
     }
 
     pub fn show(&self, entry_path: &str) -> Result<Zeroizing<String>, String> {
@@ -424,6 +418,17 @@ pub fn augmented_path(current: Option<std::ffi::OsString>) -> Option<std::ffi::O
         return None;
     }
     std::env::join_paths(dirs).ok()
+}
+
+/// The entries of the store at `dir`, sorted by path: a filesystem walk, nothing decrypted.
+pub fn list_store(dir: &Path) -> Result<Vec<VaultEntryMeta>, String> {
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    walk_store(dir, dir, &mut out)?;
+    out.sort_by_key(|a| a.path.to_ascii_lowercase());
+    Ok(out)
 }
 
 fn walk_store(root: &Path, dir: &Path, out: &mut Vec<VaultEntryMeta>) -> Result<(), String> {

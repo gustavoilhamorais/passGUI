@@ -3,6 +3,10 @@
 //! keeping it here lets both of passGUI's own crates `forbid(unsafe_code)`.
 //!
 //! On other systems there is no sheet: `biometrics_available` is false and `confirm` refuses.
+//!
+//! [`front`] keeps passGUI's window over the browser while a site waits on it.
+
+pub mod front;
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -22,7 +26,7 @@ mod macos {
         }
     }
 
-    pub fn confirm(reason: &str) -> bool {
+    pub fn confirm(reason: &str, timeout: Duration) -> bool {
         // SAFETY: plain LocalAuthentication calls; the reply block owns its sender and runs
         // once on LocalAuthentication's queue.
         unsafe {
@@ -36,7 +40,15 @@ mod macos {
                 let _ = tx.send(ok.as_bool());
             });
             ctx.evaluatePolicy_localizedReason_reply(policy, &NSString::from_str(reason), &reply);
-            rx.recv_timeout(Duration::from_secs(120)).unwrap_or(false)
+            match rx.recv_timeout(timeout) {
+                Ok(ok) => ok,
+                Err(_) => {
+                    // Nobody answered: take the sheet down too, or it stays on screen after
+                    // the request has already failed, and a later touch would confirm nothing.
+                    ctx.invalidate();
+                    false
+                }
+            }
         }
     }
 }
@@ -51,13 +63,13 @@ pub fn biometrics_available() -> bool {
 
 /// Shows the system sheet with `reason`: Touch ID where the Mac has it, the login password
 /// otherwise (`LAPolicyDeviceOwnerAuthentication`). Blocks until the user answers, for up to
-/// two minutes; true once the user is confirmed.
-pub fn confirm(reason: &str) -> bool {
+/// `timeout`, then takes the sheet down; true once the user is confirmed.
+pub fn confirm(reason: &str, timeout: std::time::Duration) -> bool {
     #[cfg(target_os = "macos")]
-    return macos::confirm(reason);
+    return macos::confirm(reason, timeout);
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = reason;
+        let _ = (reason, timeout);
         false
     }
 }

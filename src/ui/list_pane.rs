@@ -162,7 +162,26 @@ pub fn list_pane(
             }
         }
     } else if live_indices.is_empty() {
-        items = items.child(if s.entries.is_empty() {
+        items = items.child(if s.entries.is_empty() && s.store_missing() {
+            // The onboarding was closed before a vault was set up, or the store moved away.
+            empty_list(
+                &glyphs::FOLDER,
+                "No vault here",
+                // The folder's path is in the status bar: a long one wouldn't fit here.
+                "passGUI found no pass store in the folder below.",
+                p,
+            )
+            .child(
+                kit::button(
+                    "list-setup-vault",
+                    "Set up a vault",
+                    Some(&glyphs::KEY),
+                    kit::Tone::Primary,
+                    p,
+                )
+                .on_press(|s: &mut AppState| s.open_onboarding(false)),
+            )
+        } else if s.entries.is_empty() {
             empty_list(
                 &glyphs::LAYERS,
                 "Your vault is empty",
