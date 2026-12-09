@@ -572,8 +572,17 @@ fn deadline(timeout_ms: Option<u64>) -> Instant {
     Instant::now() + timeout
 }
 
+/// A name the site sent, on one line: control characters become spaces (the entry's
+/// serializer does the same, so a line break can't add a line to the entry either way).
 fn non_empty(s: Option<String>) -> Option<String> {
-    s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+    s.map(|s| {
+        s.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    })
+    .filter(|s| !s.is_empty())
 }
 
 /// Two base64url credential IDs name the same credential (padding and all).
