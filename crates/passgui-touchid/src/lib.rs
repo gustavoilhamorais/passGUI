@@ -36,7 +36,15 @@ mod macos {
                 let _ = tx.send(ok.as_bool());
             });
             ctx.evaluatePolicy_localizedReason_reply(policy, &NSString::from_str(reason), &reply);
-            rx.recv_timeout(Duration::from_secs(120)).unwrap_or(false)
+            match rx.recv_timeout(Duration::from_secs(120)) {
+                Ok(ok) => ok,
+                Err(_) => {
+                    // Nobody answered: take the sheet down too, or it stays on screen after
+                    // the request has already failed, and a later touch would confirm nothing.
+                    ctx.invalidate();
+                    false
+                }
+            }
         }
     }
 }
