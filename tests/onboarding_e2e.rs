@@ -517,6 +517,24 @@ fn settings_opens_the_onboarding_over_a_vault() {
     assert!(rt.find("entry:work/acme-cloud").is_some());
 }
 
+/// Closing the setup with no vault behind it says so, and offers the setup again.
+#[test]
+fn closing_the_setup_without_a_vault_offers_it_again() {
+    let sb = Sandbox::new();
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    assert!(rt.state.onboarding.is_some());
+    tap(&mut rt, "onb-close");
+    rt.frame(5.0);
+    assert!(rt.state.onboarding.is_none());
+    assert!(
+        rt.accessibility_json().to_string().contains("No vault here"),
+        "the empty list doesn't say the vault is missing"
+    );
+    tap(&mut rt, "list-setup-vault");
+    assert_eq!(ob(&rt).step, Step::Welcome);
+    assert!(!ob(&rt).over_vault);
+}
+
 /// Every step fits the smallest window: the illustration moves above the step, which scrolls.
 #[test]
 fn every_step_fits_the_smallest_window() {

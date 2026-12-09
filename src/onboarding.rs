@@ -143,6 +143,13 @@ impl AppState {
         self.request(WorkerRequest::Setup(SetupRequest::Probe));
     }
 
+    /// No pass store where passGUI looks: the folder is missing or has no `.gpg-id`.
+    pub fn store_missing(&self) -> bool {
+        self.store_dir
+            .as_deref()
+            .is_none_or(|d| !d.join(".gpg-id").is_file())
+    }
+
     /// The close button: back to the vault (or the empty window, if there's none yet).
     pub fn close_onboarding(&mut self) {
         self.onboarding = None;
