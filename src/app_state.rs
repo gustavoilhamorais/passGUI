@@ -457,6 +457,29 @@ impl AppState {
         }
     }
 
+    fn set_entries(&mut self, list: Vec<VaultEntryMeta>) {
+        self.entries = list;
+        self.folders = build_folder_tree(&self.entries);
+        self.rebuild_filter();
+        let entries = std::mem::take(&mut self.entries);
+        self.update_site_index(|idx| idx.retain_existing(&entries));
+        self.entries = entries;
+    }
+
+    /// Re-reads the store's entry names when they changed on disk (`pass insert` in a
+    /// terminal, `pass git pull`), so the browser sees them without a refresh. A filesystem
+    /// walk: nothing is decrypted.
+    pub fn resync_entries(&mut self) {
+        let Some(dir) = self.store_dir.as_deref() else {
+            return;
+        };
+        if let Ok(list) = crate::vault::list_store(dir)
+            && list != self.entries
+        {
+            self.set_entries(list);
+        }
+    }
+
     pub fn dismiss_splash(&mut self) {
         self.splash = false;
         self.splash_t0 = None;
@@ -681,14 +704,7 @@ impl AppState {
             WorkerResponse::VaultRefreshed { entries, git } => {
                 self.git_status = git;
                 match entries {
-                    Ok(list) => {
-                        self.entries = list;
-                        self.folders = build_folder_tree(&self.entries);
-                        self.rebuild_filter();
-                        let entries = std::mem::take(&mut self.entries);
-                        self.update_site_index(|idx| idx.retain_existing(&entries));
-                        self.entries = entries;
-                    }
+                    Ok(list) => self.set_entries(list),
                     Err(e) => self.set_toast(format!("Failed to index vault: {e}"), true),
                 }
             }

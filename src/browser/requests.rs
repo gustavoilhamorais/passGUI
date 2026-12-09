@@ -160,6 +160,16 @@ impl AppState {
                 reply.ok(json!({}));
             }
             _ if !self.has_vault() => reply.err(code::NO_VAULT, "passGUI has no vault set up yet."),
+            request => {
+                self.resync_entries();
+                self.handle_vault_request(request, reply);
+            }
+        }
+    }
+
+    /// The requests that read the store's entries.
+    fn handle_vault_request(&mut self, request: Request, reply: Reply) {
+        match request {
             Request::ListLogins { url } => self.list_logins(&url, reply),
             Request::Fill { url, path } => self.begin_fill(&url, path, reply),
             Request::WebauthnGet {
@@ -172,6 +182,10 @@ impl AppState {
                 client_data_json,
                 options,
             } => self.begin_create(origin, &client_data_json, options, reply),
+            // Answered by handle_browser_request before the store is read.
+            Request::Hello | Request::Status | Request::Show | Request::Cancel { .. } => {
+                reply.err(code::BAD_REQUEST, "Not a store request.")
+            }
         }
     }
 

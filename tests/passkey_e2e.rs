@@ -503,6 +503,30 @@ fn fills_only_logins_for_the_page() {
 }
 
 #[test]
+fn offers_logins_added_outside_passgui() {
+    let (_tmp, backend) = store();
+    let mut rt = runtime(&backend);
+    let mut browser = Browser::new();
+
+    // `pass insert` in a terminal while passGUI runs: no refresh in between.
+    backend
+        .insert_multiline("websites/localhost", "devpw\nlogin: dev\n", false)
+        .unwrap();
+    browser.send(
+        &mut rt,
+        json!({ "type": "list_logins", "url": "http://localhost:3000/login" }),
+    );
+    let list = browser.answer();
+    assert_eq!(list["logins"][0]["path"], "websites/localhost", "{list}");
+
+    browser.send(
+        &mut rt,
+        json!({ "type": "fill", "url": "http://localhost:3000/login", "path": "websites/localhost" }),
+    );
+    assert_eq!(browser.answer()["password"], "devpw");
+}
+
+#[test]
 fn imports_passkeys_once_and_exports_them_privately() {
     let (tmp, backend) = store();
     let mut rt = runtime(&backend);
