@@ -262,6 +262,9 @@ pub struct AppState {
     pub focus_search_pending: bool,
     pub worker: Option<VaultWorker>,
     pub sync_backend: Option<PassBackend>,
+    /// Approving a passkey also takes Touch ID where the Mac has it. Tests turn it off: a
+    /// Mac running them would otherwise wait on the system sheet.
+    pub passkey_touch_id: bool,
     /// The launch splash is covering the window (windowed launches only).
     pub splash: bool,
     /// Frame time of the splash's first poll, which starts its clock.
@@ -330,6 +333,7 @@ impl AppState {
             focus_search_pending: false,
             worker,
             sync_backend,
+            passkey_touch_id: true,
             splash: false,
             splash_t0: None,
             unlock: UnlockStatus::default(),
@@ -432,6 +436,7 @@ impl AppState {
             focus_search_pending: false,
             worker: None,
             sync_backend: None,
+            passkey_touch_id: true,
             splash: false,
             splash_t0: None,
             unlock: UnlockStatus::default(),

@@ -71,7 +71,8 @@ fn store() -> (TempDir, PassBackend) {
 
 fn runtime(backend: &PassBackend) -> Runtime<AppState> {
     // No worker: requests run at once, so every step is deterministic.
-    let state = AppState::new(backend.clone(), None);
+    let mut state = AppState::new(backend.clone(), None);
+    state.passkey_touch_id = false;
     let env = Env {
         system_dark: true,
         scale: 1.0,

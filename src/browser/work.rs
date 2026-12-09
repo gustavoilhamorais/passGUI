@@ -23,6 +23,8 @@ pub struct SignIn {
     pub confirm: String,
     /// The site's deadline: Touch ID gives up with it.
     pub deadline: Instant,
+    /// Ask for Touch ID (see `AppState::passkey_touch_id`).
+    pub touch_id: bool,
     pub reply: Reply,
 }
 
@@ -40,6 +42,8 @@ pub struct Creation {
     pub confirm: String,
     /// The site's deadline: Touch ID gives up with it.
     pub deadline: Instant,
+    /// Ask for Touch ID (see `AppState::passkey_touch_id`).
+    pub touch_id: bool,
     pub reply: Reply,
 }
 
@@ -110,9 +114,10 @@ fn sign_in_outcome(backend: &PassBackend, req: SignIn) -> Outcome {
         verification,
         confirm,
         deadline,
+        touch_id,
         reply,
     } = req;
-    if !touch_confirms(&confirm, deadline) {
+    if touch_id && !touch_confirms(&confirm, deadline) {
         reply.err(code::NOT_ALLOWED, "Touch ID was cancelled.");
         return Outcome::failed(path, "Sign-in cancelled");
     }
@@ -181,10 +186,11 @@ fn create_outcome(backend: &PassBackend, req: Creation) -> Outcome {
         verification,
         confirm,
         deadline,
+        touch_id,
         reply,
     } = req;
     let path = target.path().to_owned();
-    if !touch_confirms(&confirm, deadline) {
+    if touch_id && !touch_confirms(&confirm, deadline) {
         reply.err(code::NOT_ALLOWED, "Touch ID was cancelled.");
         return Outcome::failed(path, "Passkey not saved");
     }

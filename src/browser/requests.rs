@@ -458,6 +458,7 @@ impl AppState {
                         verification,
                         confirm: format!("sign in to {site} with a passkey"),
                         deadline: prompt.deadline,
+                        touch_id: self.passkey_touch_id,
                         reply: prompt.reply,
                     },
                 )));
@@ -489,6 +490,7 @@ impl AppState {
                         verification,
                         confirm: format!("save a passkey for {site}"),
                         deadline: prompt.deadline,
+                        touch_id: self.passkey_touch_id,
                         reply: prompt.reply,
                     },
                 )));

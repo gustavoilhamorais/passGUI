@@ -135,7 +135,10 @@ fn the_extension_reaches_passgui_through_the_native_host() {
         let _ = tx.send((envelope, out));
     });
     let mut app = App {
-        state: AppState::new(backend.clone(), None),
+        state: AppState {
+            passkey_touch_id: false,
+            ..AppState::new(backend.clone(), None)
+        },
         inbox,
     };
     let mut host = Host::start(&socket);
