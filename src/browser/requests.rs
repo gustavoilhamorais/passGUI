@@ -443,6 +443,7 @@ impl AppState {
                         allow,
                         verification,
                         confirm: format!("sign in to {site} with a passkey"),
+                        deadline: prompt.deadline,
                         reply: prompt.reply,
                     },
                 )));
@@ -473,6 +474,7 @@ impl AppState {
                         client_data_hash: prompt.client_data_hash,
                         verification,
                         confirm: format!("save a passkey for {site}"),
+                        deadline: prompt.deadline,
                         reply: prompt.reply,
                     },
                 )));

@@ -22,7 +22,7 @@ mod macos {
         }
     }
 
-    pub fn confirm(reason: &str) -> bool {
+    pub fn confirm(reason: &str, timeout: Duration) -> bool {
         // SAFETY: plain LocalAuthentication calls; the reply block owns its sender and runs
         // once on LocalAuthentication's queue.
         unsafe {
@@ -36,7 +36,7 @@ mod macos {
                 let _ = tx.send(ok.as_bool());
             });
             ctx.evaluatePolicy_localizedReason_reply(policy, &NSString::from_str(reason), &reply);
-            match rx.recv_timeout(Duration::from_secs(120)) {
+            match rx.recv_timeout(timeout) {
                 Ok(ok) => ok,
                 Err(_) => {
                     // Nobody answered: take the sheet down too, or it stays on screen after
@@ -59,13 +59,13 @@ pub fn biometrics_available() -> bool {
 
 /// Shows the system sheet with `reason`: Touch ID where the Mac has it, the login password
 /// otherwise (`LAPolicyDeviceOwnerAuthentication`). Blocks until the user answers, for up to
-/// two minutes; true once the user is confirmed.
-pub fn confirm(reason: &str) -> bool {
+/// `timeout`, then takes the sheet down; true once the user is confirmed.
+pub fn confirm(reason: &str, timeout: std::time::Duration) -> bool {
     #[cfg(target_os = "macos")]
-    return macos::confirm(reason);
+    return macos::confirm(reason, timeout);
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = reason;
+        let _ = (reason, timeout);
         false
     }
 }

@@ -26,7 +26,11 @@ mod macos {
     use std::io::{self, BufRead, BufReader, Write};
     use std::path::PathBuf;
     use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+    use std::time::Duration;
     use zeroize::Zeroizing;
+
+    /// How long the Touch ID sheet waits for a GPG passphrase unlock.
+    const TOUCH_ID_TIMEOUT: Duration = Duration::from_secs(120);
 
     /// pinentry-mac locations, after `PASSGUI_PINENTRY_FALLBACK`.
     const FALLBACKS: &[&str] = &[
@@ -116,7 +120,7 @@ mod macos {
             if !self.trusted {
                 return None;
             }
-            passgui_touchid::confirm(reason)
+            passgui_touchid::confirm(reason, TOUCH_ID_TIMEOUT)
                 .then(|| keychain::get(keygrip))
                 .flatten()
         }
