@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "passGUI",
+  "version": "0.2.0",
+  "description": "Passkeys and logins from your pass store, through the passGUI app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6lrqbMAnZ6P2lXpkLpS5tyI/U2Xo7kde6FVknzYcGbl135dQP7iM15mCzn8tmbY4n98oPZjv+CfJK4aVPDifOgLnj1lhf+fl+H8GEdmP/sXsdPFw0MCyx/IETtzQp7m/pMBtyum5rMo7Dqpa+7IhwgoatIAl49Og2TFcsthnGEESZ5Rc775iFuZjnEMqNMrIqnLlLxKQx/0sF0yXbg6OWAu6HuH2pHxMSUUQZ6b+XO724vuAmxqgOI7sc51+7EbSAhvgTWSnQdOZ2ZZF6F9IBewo3kGairgqL/277DttwcrN+v9+fHGZDNRuFnaNiFyLT1TUqyQCHA9ei+XMauBD0wIDAQAB",
+  "minimum_chrome_version": "111",
+  "icons": {
+    "16": "icons/passgui-32.png",
+    "32": "icons/passgui-32.png",
+    "48": "icons/passgui-64.png",
+    "128": "icons/passgui-128.png"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "activeTab",
+    "clipboardWrite",
+    "scripting"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "passGUI",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/passgui-32.png",
+      "32": "icons/passgui-32.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://*.localhost/*"
+      ],
+      "js": [
+        "content/webauthn-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://*.localhost/*"
+      ],
+      "js": [
+        "content/bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

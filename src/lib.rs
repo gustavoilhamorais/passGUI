@@ -1,14 +1,18 @@
 #![forbid(unsafe_code)]
 
 pub mod app_state;
+pub mod browser;
 pub mod config;
 pub mod generator;
 #[cfg(target_os = "macos")]
 pub mod keychain;
 pub mod onboarding;
 pub mod pass_format;
+pub mod passkey;
 pub mod setup;
+pub mod site_index;
 pub mod totp;
+pub mod transfer;
 pub mod tray;
 pub mod ui;
 pub mod unlock;

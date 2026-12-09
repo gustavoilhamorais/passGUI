@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>passGUI</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../icons/passgui.svg" alt="" width="20" height="20" />
+      <h1>passGUI</h1>
+      <span id="site" class="site"></span>
+    </header>
+
+    <main>
+      <p id="message" class="message" role="status" hidden></p>
+      <ul id="logins" class="logins" aria-label="Logins for this site" hidden></ul>
+    </main>
+
+    <footer>
+      <label class="switch">
+        <input id="passkeys" type="checkbox" />
+        <span>Answer passkey requests with passGUI</span>
+      </label>
+      <button id="open" type="button" class="secondary">Open passGUI</button>
+    </footer>
+
+    <template id="login-row">
+      <li class="login">
+        <div class="who">
+          <span class="name"></span>
+          <span class="detail"></span>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary fill">Fill</button>
+          <button type="button" class="icon copy-user" title="Copy username" aria-label="Copy username">User</button>
+          <button type="button" class="icon copy-password" title="Copy password" aria-label="Copy password">Pass</button>
+          <button type="button" class="icon copy-totp" title="Copy one-time code" aria-label="Copy one-time code">Code</button>
+        </div>
+      </li>
+    </template>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

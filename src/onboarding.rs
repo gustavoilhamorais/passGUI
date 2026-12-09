@@ -143,6 +143,13 @@ impl AppState {
         self.request(WorkerRequest::Setup(SetupRequest::Probe));
     }
 
+    /// No pass store where passGUI looks: the folder is missing or has no `.gpg-id`.
+    pub fn store_missing(&self) -> bool {
+        self.store_dir
+            .as_deref()
+            .is_none_or(|d| !d.join(".gpg-id").is_file())
+    }
+
     /// The close button: back to the vault (or the empty window, if there's none yet).
     pub fn close_onboarding(&mut self) {
         self.onboarding = None;
@@ -316,7 +323,7 @@ impl AppState {
             return;
         };
         self.config.store_dir = Some(store.path.display().to_string());
-        let _ = self.config.save();
+        self.save_config();
         // A vault that already held entries opens behind the lock screen, as at launch; a new
         // one is empty, and its passphrase was typed a moment ago.
         self.switch_store(store.path, ob.origin != Some(Origin::Created));
@@ -326,6 +333,7 @@ impl AppState {
     /// Points passGUI at another store: forgets everything of the current one and indexes the new.
     pub fn switch_store(&mut self, dir: PathBuf, lock_after: bool) {
         self.store_dir_display = dir.display().to_string();
+        self.store_dir = Some(dir.clone());
         self.entries.clear();
         self.folders.clear();
         self.filtered_indices.clear();

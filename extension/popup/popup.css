@@ -1,0 +1,205 @@
+/* passGUI's "brass on ink" palette (src/ui/theme.rs). */
+:root {
+  --bg: oklch(0.988 0.002 264);
+  --card: oklch(1 0 0);
+  --card-hover: oklch(0.965 0.005 264);
+  --border: oklch(0.875 0.008 264);
+  --divider: oklch(0.925 0.006 264);
+  --text: oklch(0.215 0.02 264);
+  --text-muted: oklch(0.54 0.016 264);
+  --accent: oklch(0.8 0.14 76);
+  --accent-hover: oklch(0.76 0.145 72);
+  --accent-text: oklch(0.21 0.025 70);
+  --accent-fg: oklch(0.53 0.12 62);
+  --control: oklch(1 0 0);
+  --control-hover: oklch(0.955 0.006 264);
+  --danger: oklch(0.56 0.2 25);
+  --success: oklch(0.54 0.13 158);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(0.175 0.012 264);
+    --card: oklch(0.207 0.013 264);
+    --card-hover: oklch(0.232 0.014 264);
+    --border: oklch(0.285 0.015 264);
+    --divider: oklch(0.255 0.013 264);
+    --text: oklch(0.955 0.006 264);
+    --text-muted: oklch(0.63 0.014 264);
+    --accent: oklch(0.81 0.135 78);
+    --accent-hover: oklch(0.86 0.125 80);
+    --accent-fg: oklch(0.83 0.13 79);
+    --control: oklch(0.235 0.014 264);
+    --control-hover: oklch(0.27 0.016 264);
+    --danger: oklch(0.7 0.18 24);
+    --success: oklch(0.8 0.14 160);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 360px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--divider);
+}
+
+h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.site {
+  margin-left: auto;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+main {
+  padding: 10px 14px;
+  min-height: 64px;
+}
+
+.message {
+  margin: 6px 0;
+  color: var(--text-muted);
+}
+
+.message.error {
+  color: var(--danger);
+}
+
+.message.ok {
+  color: var(--success);
+}
+
+.message code {
+  font-size: 12px;
+  user-select: all;
+}
+
+.logins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.login:hover {
+  background: var(--card-hover);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.name,
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.detail {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  gap: 4px;
+}
+
+button {
+  font: inherit;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--control-hover);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 1px;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.primary:hover {
+  background: var(--accent-hover);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--divider);
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.switch input {
+  accent-color: var(--accent);
+}

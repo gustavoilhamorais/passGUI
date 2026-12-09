@@ -1,6 +1,6 @@
 use crate::app_state::{AppState, EditorModal, ModalState, RenameModal};
 use crate::generator::assess_strength;
-use crate::pass_format::{EntryKind, ParsedEntry};
+use crate::pass_format::{EntryKind, ParsedEntry, PasskeyFields};
 use crate::totp::TotpConfig;
 use crate::ui::Layout;
 use crate::ui::glyphs;
@@ -190,6 +190,7 @@ fn kind_glyph(kind: EntryKind) -> &'static Icon {
         EntryKind::Identity => &glyphs::USER,
         EntryKind::SshKey => &glyphs::TERMINAL,
         EntryKind::Note => &glyphs::NOTE,
+        EntryKind::Passkey => &glyphs::SHIELD,
     }
 }
 
@@ -687,6 +688,14 @@ fn structured_fields(mut body: El, entry: &ParsedEntry, s: &AppState, p: Palette
         }
     }
 
+    if let Some(pk) = &entry.passkey {
+        body = body.child(section("Passkey", p)).child(kit::group(
+            "passkey-details",
+            passkey_rows(pk, s, p),
+            p,
+        ));
+    }
+
     if !entry.identity.is_empty() || !entry.custom_fields.is_empty() {
         let rows = entry
             .identity
@@ -719,6 +728,99 @@ fn structured_fields(mut body: El, entry: &ParsedEntry, s: &AppState, p: Palette
     }
 
     body
+}
+
+fn passkey_rows(pk: &PasskeyFields, s: &AppState, p: Palette) -> Vec<El> {
+    let account = pk
+        .user_name
+        .clone()
+        .or_else(|| pk.user_display_name.clone())
+        .unwrap_or_else(|| "No account name".to_owned());
+    let delete_path = s.selected_path.clone().unwrap_or_default();
+    let export_path = delete_path.clone();
+    let mut rows = vec![
+        kit::field_row(
+            &glyphs::SHIELD,
+            kit::field_label(&format!("Passkey for {}", pk.rp_id), p),
+            text(account)
+                .key("passkey-account")
+                .font(font::BODY_STRONG)
+                .color(p.text)
+                .truncate(),
+            Some(
+                row()
+                    .gap(2.0)
+                    .child(
+                        kit::icon_button(
+                            "rename-passkey-btn",
+                            &glyphs::PENCIL,
+                            "Rename passkey",
+                            p,
+                        )
+                        .on_press(|s: &mut AppState| s.open_rename_passkey()),
+                    )
+                    .child(
+                        kit::icon_button("export-passkey-btn", &glyphs::PUSH, "Export passkey", p)
+                            .on_press(move |s: &mut AppState| {
+                                s.modal = Some(ModalState::ExportPasskeys {
+                                    single: Some(export_path.clone()),
+                                })
+                            }),
+                    )
+                    .child(
+                        kit::icon_button("delete-passkey-btn", &glyphs::TRASH, "Delete passkey", p)
+                            .on_press(move |s: &mut AppState| {
+                                s.modal = Some(ModalState::ConfirmDeletePasskey {
+                                    path: delete_path.clone(),
+                                })
+                            }),
+                    ),
+            ),
+            p,
+        )
+        .key("passkey-card"),
+    ];
+    if !pk.algorithm.is_empty() {
+        rows.push(kit::kv_row(&glyphs::HASH, "Algorithm", &pk.algorithm, p));
+    }
+    if let Some(created) = &pk.created {
+        let day = created.get(..10).unwrap_or(created);
+        rows.push(kit::kv_row(&glyphs::TIMER, "Created", day, p));
+    }
+    let id = pk.credential_id.clone();
+    let short = if id.chars().count() > 22 {
+        let head: String = id.chars().take(12).collect();
+        let tail: String = id
+            .chars()
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        format!("{head}…{tail}")
+    } else {
+        id.clone()
+    };
+    rows.push(kit::field_row(
+        &glyphs::HASH,
+        kit::field_label("Credential ID", p),
+        text(short).font(font::MONO_SMALL).color(p.text).truncate(),
+        Some(
+            kit::icon_button(
+                "copy-credential-id-btn",
+                &glyphs::COPY,
+                "Copy credential ID",
+                p,
+            )
+            .on_press_tx(move |s: &mut AppState, tx| {
+                tx.copy(&id);
+                s.set_toast("Credential ID copied", false);
+            }),
+        ),
+        p,
+    ));
+    rows
 }
 
 fn section(label: &str, p: Palette) -> El {
