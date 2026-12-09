@@ -165,6 +165,10 @@ pub struct Setup {
     pub registered: Vec<&'static str>,
     /// `passgui-native-host` is installed next to this `passgui`.
     pub host_installed: bool,
+    /// Installed Flatpak browsers (closed allowlist, confirmed via `flatpak info`).
+    pub flatpak: Vec<super::flatpak::FlatpakStatus>,
+    /// `passgui-native-relay` is installed next to this `passgui`.
+    pub relay_installed: bool,
 }
 
 pub fn setup() -> Setup {
@@ -176,6 +180,8 @@ pub fn setup() -> Setup {
         registered: registered_browsers(&home).iter().map(|b| b.name).collect(),
         host_installed: std::env::current_exe()
             .is_ok_and(|e| e.with_file_name(HOST_BINARY).is_file()),
+        flatpak: super::flatpak::detect_statuses(&home),
+        relay_installed: super::flatpak::find_relay_source().is_some(),
     }
 }
 

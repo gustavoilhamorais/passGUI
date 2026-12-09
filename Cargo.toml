@@ -8,7 +8,7 @@ keywords = ["pass", "password-manager", "gpg", "gui", "rune"]
 categories = ["gui", "cryptography", "command-line-utilities"]
 
 [workspace]
-members = ["crates/passgui-touchid"]
+members = ["crates/passgui-touchid", "crates/passgui-native-relay"]
 
 [lib]
 name = "passgui"

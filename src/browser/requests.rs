@@ -627,4 +627,64 @@ impl AppState {
         }
         self.browser_setup = hosts::setup();
     }
+
+    /// Settings → Browser integration → Set up… for one Flatpak browser: opens the explicit
+    /// confirmation dialog showing the override diff and what the browser can request.
+    pub fn open_flatpak_confirm(&mut self, app_id: &'static str) {
+        if let Some(status) = self
+            .browser_setup
+            .flatpak
+            .iter()
+            .find(|f| f.app_id == app_id)
+            .cloned()
+        {
+            self.modal = Some(crate::app_state::ModalState::ConfirmFlatpakBrowser(
+                Box::new(status),
+            ));
+        }
+    }
+
+    /// Confirms the Flatpak override dialog and installs integration for that single browser.
+    pub fn confirm_install_flatpak_browser(&mut self) {
+        use super::{flatpak, hosts};
+        let Some(crate::app_state::ModalState::ConfirmFlatpakBrowser(status)) = self.modal.take()
+        else {
+            return;
+        };
+        let result = hosts::home_dir()
+            .ok_or_else(|| "$HOME isn't set".to_owned())
+            .and_then(|home| flatpak::install_flatpak(&home, status.app_id));
+        match result {
+            Ok(browser) => {
+                let msg = if status.uses_proxy {
+                    format!("passGUI can now be reached from {}", browser.name)
+                } else {
+                    format!(
+                        "Enabled {} — restart the browser to connect.",
+                        browser.name
+                    )
+                };
+                self.set_toast(msg, false);
+            }
+            Err(e) => self.set_toast(e, true),
+        }
+        self.browser_setup = hosts::setup();
+        self.modal = Some(crate::app_state::ModalState::Settings);
+    }
+
+    /// Surgically removes passGUI's manifest and override tokens for a single Flatpak browser.
+    pub fn uninstall_flatpak_browser(&mut self, app_id: &'static str) {
+        use super::{flatpak, hosts};
+        let result = hosts::home_dir()
+            .ok_or_else(|| "$HOME isn't set".to_owned())
+            .and_then(|home| flatpak::uninstall_flatpak(&home, app_id));
+        match result {
+            Ok(browser) => self.set_toast(
+                format!("Removed passGUI integration from {}", browser.name),
+                false,
+            ),
+            Err(e) => self.set_toast(e, true),
+        }
+        self.browser_setup = hosts::setup();
+    }
 }

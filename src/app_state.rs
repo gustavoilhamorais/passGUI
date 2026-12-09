@@ -196,6 +196,8 @@ pub enum ModalState {
     ExportPasskeys {
         single: Option<String>,
     },
+    /// Per-browser Flatpak override confirmation: shows the exact override diff and protocol scope.
+    ConfirmFlatpakBrowser(Box<crate::browser::flatpak::FlatpakStatus>),
 }
 
 #[derive(Clone, Debug)]

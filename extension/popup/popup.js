@@ -35,7 +35,7 @@ function explain(answer) {
         ", then restart the browser.",
       ];
     case "unavailable":
-      return "passGUI isn't running and couldn't be started.";
+      return answer?.message || "passGUI isn't running and couldn't be started.";
     case "no_vault":
       return "Finish setting up passGUI first.";
     case "not_found":

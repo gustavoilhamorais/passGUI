@@ -189,7 +189,7 @@ After `pass git pull` brings in passkeys or logins from another computer, use Se
 
 ### Limitations
 
-- Browsers installed as Flatpak or snap packages may not be allowed to start the native host.
+- Browsers installed as Flatpak packages are supported per browser via explicit opt-in in Settings → Browser integration (read-only socket and static relay, without `flatpak-spawn`); start passGUI before opening the Flatpak browser, or restart it once after enabling. Browsers installed as snap packages may not be allowed to start the native host.
 - Only top-level pages are handled. Passkeys in iframes, and passkey autofill (`mediation: "conditional"`), stay with the browser.
 - On Wayland, the compositor may refuse to bring the prompt's window to the front: look for it in your taskbar.
 - Firefox keeps an unsigned add-on only until it restarts. A permanent install needs a build signed through addons.mozilla.org, or Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`.

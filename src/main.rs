@@ -108,6 +108,9 @@ struct Cli {
     export_iconset: Option<PathBuf>,
     /// `Some(true)` registers passGUI's browser extension host, `Some(false)` removes it.
     browser_hosts: Option<bool>,
+    /// `Some((true, app_id))` installs Flatpak integration for one allowlisted app-id;
+    /// `Some((false, app_id))` removes it surgically.
+    flatpak_host: Option<(bool, String)>,
 }
 
 fn parse_cli() -> Cli {
@@ -117,6 +120,7 @@ fn parse_cli() -> Cli {
     let mut export_icons: Option<PathBuf> = None;
     let mut export_iconset: Option<PathBuf> = None;
     let mut browser_hosts: Option<bool> = None;
+    let mut flatpak_host: Option<(bool, String)> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -142,18 +146,34 @@ fn parse_cli() -> Cli {
             }
             "--install-browser-hosts" => browser_hosts = Some(true),
             "--uninstall-browser-hosts" => browser_hosts = Some(false),
+            "--install-flatpak-host" => {
+                if let Some(v) = args.get(i + 1) {
+                    flatpak_host = Some((true, v.clone()));
+                    i += 1;
+                }
+            }
+            "--uninstall-flatpak-host" => {
+                if let Some(v) = args.get(i + 1) {
+                    flatpak_host = Some((false, v.clone()));
+                    i += 1;
+                }
+            }
             "--help" | "-h" => {
                 println!(
                     "passGUI — Ultra-lightweight native GUI for pass CLI\n\n\
                      USAGE:\n  passgui [OPTIONS]\n\n\
-                     OPTIONS:\n  --background, --minimized   Start hidden in the tray (also a setting)\n  \
-                     --store <PATH>              Override PASSWORD_STORE_DIR\n  \
-                     --export-icons <DIR>        Export PNG/SVG hicolor icons for packaging\n  \
-                     --export-iconset <DIR>      Export a macOS .iconset (for iconutil) for packaging\n  \
-                     --install-browser-hosts     Let Chrome, Chromium, Brave, Edge, Vivaldi and Firefox\n                              \
-                     start passGUI's extension host\n  \
-                     --uninstall-browser-hosts   Undo --install-browser-hosts\n  \
-                     -h, --help                  Show this help message"
+                     OPTIONS:\n  --background, --minimized        Start hidden in the tray (also a setting)\n  \
+                     --store <PATH>                   Override PASSWORD_STORE_DIR\n  \
+                     --export-icons <DIR>             Export PNG/SVG hicolor icons for packaging\n  \
+                     --export-iconset <DIR>           Export a macOS .iconset (for iconutil) for packaging\n  \
+                     --install-browser-hosts          Let native Chrome, Chromium, Brave, Edge, Vivaldi and\n                                   \
+                     Firefox start passGUI's extension host\n  \
+                     --uninstall-browser-hosts        Undo --install-browser-hosts\n  \
+                     --install-flatpak-host <APP_ID>  Install read-only Flatpak override and relay for one\n                                   \
+                     supported Flatpak browser (e.g. com.google.Chrome)\n  \
+                     --uninstall-flatpak-host <APP_ID>\n                                   \
+                     Surgically undo --install-flatpak-host\n  \
+                     -h, --help                       Show this help message"
                 );
                 std::process::exit(0);
             }
@@ -167,6 +187,7 @@ fn parse_cli() -> Cli {
         export_icons,
         export_iconset,
         browser_hosts,
+        flatpak_host,
     }
 }
 
@@ -200,6 +221,40 @@ fn browser_hosts_cli(install: bool) -> i32 {
             println!(
                 "Removed passGUI's extension host from: {}",
                 names.join(", ")
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("passgui: {e}");
+            1
+        }
+    }
+}
+
+/// `--install-flatpak-host <APP_ID>` / `--uninstall-flatpak-host <APP_ID>`.
+fn flatpak_host_cli(install: bool, app_id: &str) -> i32 {
+    use passgui::browser::{flatpak, hosts};
+    let Some(home) = hosts::home_dir() else {
+        eprintln!("passgui: $HOME isn't set");
+        return 1;
+    };
+    let result = if install {
+        flatpak::install_flatpak(&home, app_id)
+    } else {
+        flatpak::uninstall_flatpak(&home, app_id)
+    };
+    match result {
+        Ok(browser) if install => {
+            println!(
+                "Enabled passGUI integration for {} ({}). Start passGUI and restart the browser to connect.",
+                browser.name, browser.app_id
+            );
+            0
+        }
+        Ok(browser) => {
+            println!(
+                "Removed passGUI integration from {} ({}).",
+                browser.name, browser.app_id
             );
             0
         }
@@ -253,10 +308,15 @@ fn main() {
         export_icons: export_icons_dir,
         export_iconset: export_iconset_dir,
         browser_hosts,
+        flatpak_host,
     } = parse_cli();
 
     if let Some(install) = browser_hosts {
         std::process::exit(browser_hosts_cli(install));
+    }
+
+    if let Some((install, app_id)) = flatpak_host {
+        std::process::exit(flatpak_host_cli(install, &app_id));
     }
 
     if let Some(dir) = export_iconset_dir {
@@ -323,6 +383,8 @@ fn main() {
                     detected: vec!["Google Chrome", "Firefox"],
                     registered: vec!["Firefox"],
                     host_installed: true,
+                    flatpak: Vec::new(),
+                    relay_installed: true,
                 };
                 s.modal = Some(ModalState::Settings);
             }),

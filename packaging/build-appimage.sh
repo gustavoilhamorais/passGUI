@@ -12,6 +12,11 @@ echo "==> Building release binary (version $VERSION)..."
 cd "$ROOT_DIR"
 cargo build --release
 
+MUSL_TARGET="$(uname -m)-unknown-linux-musl"
+echo "==> Building static musl passgui-native-relay ($MUSL_TARGET)..."
+RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo build --release -p passgui-native-relay --target "$MUSL_TARGET"
+
 rm -rf "$APPDIR"
 mkdir -p \
   "$APPDIR/usr/bin" \
@@ -24,6 +29,7 @@ mkdir -p \
 install -m 0755 "$ROOT_DIR/target/release/passgui" "$APPDIR/usr/bin/passgui"
 # Copied out of the AppImage when browser integration is installed (README, "Browser extension").
 install -m 0755 "$ROOT_DIR/target/release/passgui-native-host" "$APPDIR/usr/bin/passgui-native-host"
+install -m 0755 "$ROOT_DIR/target/$MUSL_TARGET/release/passgui-native-relay" "$APPDIR/usr/bin/passgui-native-relay"
 install -m 0644 "$ROOT_DIR/packaging/passgui.desktop" "$APPDIR/passgui.desktop"
 install -m 0644 "$ROOT_DIR/packaging/passgui.desktop" "$APPDIR/usr/share/applications/passgui.desktop"
 install -m 0644 "$ROOT_DIR/packaging/passgui.metainfo.xml" "$APPDIR/usr/share/metainfo/io.github.passgui.metainfo.xml"
