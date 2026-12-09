@@ -1,6 +1,6 @@
 [package]
 name = "passgui-touchid"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Unlicense"
 description = "passGUI's macOS system calls (the Touch ID prompt, the window over the browser): the one crate of passGUI with unsafe code"
