@@ -187,27 +187,6 @@ mod macos {
         Some(PathBuf::from(String::from_utf8(buf).ok()?))
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::is_trusted_gpg_agent;
-        use std::path::Path;
-
-        #[test]
-        fn trusts_gpg_agent_only_from_gnupg_installs() {
-            assert!(is_trusted_gpg_agent(Path::new(
-                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg-agent"
-            )));
-            assert!(is_trusted_gpg_agent(Path::new("/usr/local/MacGPG2/bin/gpg-agent")));
-            assert!(!is_trusted_gpg_agent(Path::new("/tmp/evil/gpg-agent")));
-            assert!(!is_trusted_gpg_agent(Path::new(
-                "/opt/homebrew/Cellar/gnupg/../../../tmp/evil/gpg-agent"
-            )));
-            assert!(!is_trusted_gpg_agent(Path::new(
-                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg"
-            )));
-        }
-    }
-
     pub fn run() -> i32 {
         let stdin = io::stdin();
         let mut stdout = io::stdout();
@@ -238,6 +217,27 @@ mod macos {
                 eprintln!("passgui-pinentry: {e}");
                 1
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::is_trusted_gpg_agent;
+        use std::path::Path;
+
+        #[test]
+        fn trusts_gpg_agent_only_from_gnupg_installs() {
+            assert!(is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg-agent"
+            )));
+            assert!(is_trusted_gpg_agent(Path::new("/usr/local/MacGPG2/bin/gpg-agent")));
+            assert!(!is_trusted_gpg_agent(Path::new("/tmp/evil/gpg-agent")));
+            assert!(!is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/../../../tmp/evil/gpg-agent"
+            )));
+            assert!(!is_trusted_gpg_agent(Path::new(
+                "/opt/homebrew/Cellar/gnupg/2.5.24_1/bin/gpg"
+            )));
         }
     }
 }
