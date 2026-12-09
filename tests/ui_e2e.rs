@@ -262,7 +262,7 @@ fn settings_modal_fits_a_short_window() {
 fn headless_ui_full_e2e_flow() {
     let (_tmp, backend) = create_test_backend();
     // Sync mode (worker = None) makes Runtime interactions deterministic in headless tests.
-    let state = AppState::new(backend.clone(), None);
+    let state = AppState::new(backend.clone(), None, None);
     let env = Env {
         system_dark: true,
         scale: 1.0,
@@ -382,7 +382,7 @@ fn headless_ui_full_e2e_flow() {
 #[test]
 fn passphrase_key_locks_at_launch_and_opens_with_the_right_passphrase() {
     let (_tmp, backend) = create_backend(Some(LOCK_PASS));
-    let mut rt = runtime_with(AppState::new(backend, None));
+    let mut rt = runtime_with(AppState::new(backend, None, None));
     assert_eq!(rt.state.unlock.mode, UnlockMode::Passphrase);
     assert!(rt.state.is_locked());
     assert!(rt.find("lock-screen").is_some());
@@ -455,7 +455,7 @@ fn passphrase_key_locks_at_launch_and_opens_with_the_right_passphrase() {
 #[test]
 fn a_decrypt_after_gpg_agent_forgets_brings_the_lock_back_then_finishes() {
     let (_tmp, backend) = create_backend(Some(LOCK_PASS));
-    let mut state = AppState::new(backend.clone(), None);
+    let mut state = AppState::new(backend.clone(), None, None);
     state.lock.as_mut().expect("locked at launch").passphrase = TextEdit::new(LOCK_PASS).secure();
     state.submit_unlock();
     state.finish_unlock();
@@ -531,7 +531,7 @@ fn keyring_unlock_is_flagged_and_explained() {
 fn keyring_dialog_checks_the_passphrase_before_switching() {
     let (tmp, backend) = create_backend(Some(LOCK_PASS));
     let conf = tmp.path().join("gnupg").join("gpg-agent.conf");
-    let mut state = AppState::new(backend, None);
+    let mut state = AppState::new(backend, None, None);
     // As if pinentry had saved the passphrase in the keyring.
     state.lock = None;
     state.unlock.mode = UnlockMode::Keyring;

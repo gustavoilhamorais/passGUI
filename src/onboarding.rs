@@ -323,7 +323,7 @@ impl AppState {
             return;
         };
         self.config.store_dir = Some(store.path.display().to_string());
-        let _ = self.config.save();
+        self.save_config();
         // A vault that already held entries opens behind the lock screen, as at launch; a new
         // one is empty, and its passphrase was typed a moment ago.
         self.switch_store(store.path, ob.origin != Some(Origin::Created));

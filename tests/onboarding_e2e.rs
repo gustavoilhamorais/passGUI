@@ -4,6 +4,7 @@
 //! and stores, driven through the headless UI.
 
 use passgui::app_state::{AppState, ModalState};
+use passgui::config::AppConfig;
 use passgui::onboarding::{Onboarding, Origin, Step};
 use passgui::setup::{InstallHint, StoreInfo, Tools};
 use passgui::ui::{MIN_WINDOW, view};
@@ -163,7 +164,7 @@ fn error(rt: &Runtime<AppState>) -> String {
 #[test]
 fn an_uninitialized_store_opens_the_onboarding() {
     let sb = Sandbox::new();
-    let mut rt = runtime(AppState::new(sb.backend("store"), None));
+    let mut rt = runtime(AppState::new(sb.backend("store"), None, None));
     assert_eq!(ob(&rt).step, Step::Welcome);
     assert!(ob(&rt).probed, "the probe answered");
     assert!(ob(&rt).tools.pass);
@@ -193,7 +194,7 @@ fn an_initialized_store_skips_the_onboarding() {
     let sb = Sandbox::new();
     sb.add_key("bob@example.invalid");
     sb.add_store("store", "bob@example.invalid");
-    let rt = runtime(AppState::new(sb.backend("store"), None));
+    let rt = runtime(AppState::new(sb.backend("store"), None, None));
     assert!(rt.state.onboarding.is_none());
     assert!(rt.find("entry:work/acme").is_some());
 }
@@ -203,7 +204,7 @@ fn an_initialized_store_skips_the_onboarding() {
 #[test]
 fn a_new_vault_without_a_passphrase_warns_then_creates_key_store_and_git() {
     let sb = Sandbox::new();
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     tap(&mut rt, "onb-choice-new");
     assert_eq!(ob(&rt).step, Step::Create);
     let dest = sb.path("new-store");
@@ -263,7 +264,7 @@ fn a_new_vault_without_a_passphrase_warns_then_creates_key_store_and_git() {
 #[test]
 fn a_new_vault_with_a_passphrase_checks_the_repeat_and_protects_the_key() {
     let sb = Sandbox::new();
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     tap(&mut rt, "onb-choice-new");
     let dest = sb.path("vault");
     ob_mut(&mut rt).new_dest = dest.clone();
@@ -308,7 +309,7 @@ fn a_new_vault_with_a_passphrase_checks_the_repeat_and_protects_the_key() {
 fn an_existing_key_for_the_e_mail_is_offered_for_reuse() {
     let sb = Sandbox::new();
     sb.add_key("dave@example.invalid");
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     tap(&mut rt, "onb-choice-new");
     let dest = sb.path("vault");
     ob_mut(&mut rt).new_dest = dest.clone();
@@ -336,7 +337,7 @@ fn a_local_vault_is_checked_then_opened() {
     sb.add_key("erin@example.invalid");
     let store = sb.add_store("elsewhere", "erin@example.invalid");
     std::fs::create_dir_all(sb.path("just-a-folder")).unwrap();
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     tap(&mut rt, "onb-choice-local");
     assert_eq!(ob(&rt).step, Step::Local);
     assert!(rt.find("art-local").is_some());
@@ -378,7 +379,7 @@ fn a_vault_for_a_missing_key_warns_on_the_last_step() {
     std::fs::create_dir_all(&store).unwrap();
     std::fs::write(store.join(".gpg-id"), "nobody@example.invalid\n").unwrap();
     git(&store, &["init", "-q"]);
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     tap(&mut rt, "onb-choice-local");
     ob_mut(&mut rt).local_path = TextEdit::new(store.to_str().unwrap());
     tap(&mut rt, "onb-local-continue");
@@ -419,7 +420,7 @@ fn a_remote_vault_is_cloned_and_non_vaults_are_refused() {
         &["init", "-q", "--bare", not_vault.to_str().unwrap()],
     );
 
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     tap(&mut rt, "onb-choice-remote");
     assert_eq!(ob(&rt).step, Step::Remote);
     assert!(rt.find("art-remote").is_some());
@@ -467,7 +468,7 @@ fn a_remote_vault_is_cloned_and_non_vaults_are_refused() {
 #[test]
 fn a_missing_pass_shows_the_install_command() {
     let sb = Sandbox::new();
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     rt.state.apply_response(
         WorkerResponse::Setup(SetupResponse::Probed {
             tools: Tools {
@@ -521,7 +522,7 @@ fn settings_opens_the_onboarding_over_a_vault() {
 #[test]
 fn closing_the_setup_without_a_vault_offers_it_again() {
     let sb = Sandbox::new();
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     assert!(rt.state.onboarding.is_some());
     tap(&mut rt, "onb-close");
     rt.frame(5.0);
@@ -533,6 +534,35 @@ fn closing_the_setup_without_a_vault_offers_it_again() {
     tap(&mut rt, "list-setup-vault");
     assert_eq!(ob(&rt).step, Step::Welcome);
     assert!(!ob(&rt).over_vault);
+}
+
+/// Finishing onboarding writes `config.json` inside the configured `config_dir` (and nowhere
+/// when `config_dir` is `None`).
+#[test]
+fn onboarding_saves_config_only_inside_its_config_dir() {
+    let sb = Sandbox::new();
+    sb.add_key("cfg@example.invalid");
+    let store = sb.add_store("elsewhere", "cfg@example.invalid");
+    let cfg_dir = sb.path("config");
+    let mut rt = runtime(AppState::new(
+        sb.backend("missing"),
+        None,
+        Some(cfg_dir.clone()),
+    ));
+    tap(&mut rt, "onb-choice-local");
+    ob_mut(&mut rt).local_path = TextEdit::new(store.display().to_string());
+    tap(&mut rt, "onb-local-continue");
+    assert_eq!(ob(&rt).step, Step::Git, "error: {}", error(&rt));
+    tap(&mut rt, "onb-git-skip");
+    assert_eq!(ob(&rt).step, Step::Done, "error: {}", error(&rt));
+    tap(&mut rt, "onb-finish");
+    assert!(rt.state.onboarding.is_none());
+
+    let saved = AppConfig::load_from(&cfg_dir.join("config.json"));
+    assert_eq!(
+        saved.store_dir.as_deref(),
+        Some(store.display().to_string().as_str())
+    );
 }
 
 /// Every step fits the smallest window: the illustration moves above the step, which scrolls.
@@ -592,7 +622,7 @@ fn an_ssh_remote_reports_its_key_exchange() {
     assert!(report.advice.is_some(), "no advice for {kex}");
 
     let sb = Sandbox::new();
-    let mut rt = runtime(AppState::new(sb.backend("missing"), None));
+    let mut rt = runtime(AppState::new(sb.backend("missing"), None, None));
     tap(&mut rt, "onb-choice-remote");
     ob_mut(&mut rt).remote_url = TextEdit::new(&url);
     ob_mut(&mut rt).remote_dest = TextEdit::new(sb.path("clone").to_str().unwrap());

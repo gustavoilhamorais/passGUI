@@ -41,7 +41,7 @@ fn init_state() -> AppState {
             });
         }
     });
-    let mut state = AppState::new(backend, Some(worker));
+    let mut state = AppState::new(backend, Some(worker), AppConfig::config_dir());
     state.splash = SHOW_SPLASH.load(Ordering::Relaxed);
     state
 }

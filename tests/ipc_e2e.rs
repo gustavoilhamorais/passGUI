@@ -137,7 +137,7 @@ fn the_extension_reaches_passgui_through_the_native_host() {
     let mut app = App {
         state: AppState {
             passkey_touch_id: false,
-            ..AppState::new(backend.clone(), None)
+            ..AppState::new(backend.clone(), None, None)
         },
         inbox,
     };

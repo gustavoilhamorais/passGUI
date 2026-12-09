@@ -1,4 +1,5 @@
 use crate::config::{AppConfig, ThemeMode};
+use std::path::PathBuf;
 use crate::generator::{
     PassphraseOptions, PasswordOptions, generate_passphrase, generate_password,
 };
@@ -295,14 +296,28 @@ pub struct AppState {
     pub passkey_job: Option<&'static str>,
     /// The browsers found and registered with, as of the last time Settings opened.
     pub browser_setup: crate::browser::hosts::Setup,
+    /// Where `config.json` and `sites.json` live. `None` keeps them in memory (demo mode and
+    /// tests); `Some(dir)` loads and saves there.
+    pub config_dir: Option<PathBuf>,
 }
 
 impl AppState {
-    pub fn new(backend: PassBackend, worker: Option<VaultWorker>) -> Self {
+    pub fn new(
+        backend: PassBackend,
+        worker: Option<VaultWorker>,
+        config_dir: Option<PathBuf>,
+    ) -> Self {
         let store_dir_display = backend.store_dir().display().to_string();
         let store_dir = Some(backend.store_dir().to_path_buf());
         let backend_for_check = backend.clone();
-        let config = AppConfig::load();
+        let config = config_dir
+            .as_deref()
+            .map(|d| AppConfig::load_from(&d.join("config.json")))
+            .unwrap_or_default();
+        let site_index = config_dir
+            .as_deref()
+            .map(|d| SiteIndex::load_from(&d.join("sites.json")))
+            .unwrap_or_default();
         let sync_backend = if worker.is_none() {
             Some(backend)
         } else {
@@ -344,10 +359,11 @@ impl AppState {
             unmaximize_pending: false,
             onboarding: None,
             store_dir,
-            site_index: SiteIndex::load(),
+            site_index,
             passkey_prompt: None,
             passkey_job: None,
             browser_setup: crate::browser::hosts::Setup::default(),
+            config_dir,
         };
         let needs_setup = crate::onboarding::needed(&backend_for_check);
         state.request(WorkerRequest::RefreshVault);
@@ -451,6 +467,7 @@ impl AppState {
             passkey_prompt: None,
             passkey_job: None,
             browser_setup: crate::browser::hosts::Setup::default(),
+            config_dir: None,
         }
     }
 
@@ -691,6 +708,13 @@ impl AppState {
         true
     }
 
+    /// Writes `config.json` inside [`Self::config_dir`], when one is configured.
+    pub fn save_config(&self) {
+        if let Some(dir) = self.config_dir.as_deref() {
+            let _ = self.config.save_to(&dir.join("config.json"));
+        }
+    }
+
     /// Changes the open store's site index and saves it if anything changed.
     pub fn update_site_index(&mut self, change: impl FnOnce(&mut StoreIndex)) {
         let Some(dir) = self.store_dir.as_deref() else {
@@ -699,8 +723,10 @@ impl AppState {
         let store = self.site_index.store_mut(dir);
         let before = store.clone();
         change(store);
-        if *store != before {
-            let _ = self.site_index.save();
+        if *store != before
+            && let Some(cfg_dir) = self.config_dir.as_deref()
+        {
+            let _ = self.site_index.save_to(&cfg_dir.join("sites.json"));
         }
     }
 
@@ -728,7 +754,7 @@ impl AppState {
                             self.password_revealed = false;
                             self.show_raw = false;
                             self.config.record_recent(&path);
-                            let _ = self.config.save();
+                            self.save_config();
                         }
                         Err(e) => {
                             self.active_entry = None;
@@ -743,7 +769,7 @@ impl AppState {
                         self.copy_secret_text(tx, sec.as_str(), &format!("Copied password for {path}"));
                     }
                     self.config.record_recent(&path);
-                    let _ = self.config.save();
+                    self.save_config();
                 }
                 Err(e) => self.set_toast(format!("Copy failed: {e}"), true),
             },

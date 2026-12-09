@@ -847,7 +847,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
     let theme_seg = |key: &'static str, label: &str, glyph: &'static Icon, mode: ThemeMode| {
         kit::segment(key, label, Some(glyph), theme == mode, p).on_press(move |s: &mut AppState| {
             s.config.theme = mode;
-            let _ = s.config.save();
+            s.save_config();
         })
     };
     let clip = s.config.clipboard_clear_secs;
@@ -861,7 +861,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
         )
         .on_press(move |s: &mut AppState| {
             s.config.clipboard_clear_secs = secs;
-            let _ = s.config.save();
+            s.save_config();
         })
     };
     let lock = s.config.auto_lock_secs;
@@ -875,7 +875,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
         )
         .on_press(move |s: &mut AppState| {
             s.config.auto_lock_secs = secs;
-            let _ = s.config.save();
+            s.save_config();
         })
     };
 
@@ -996,7 +996,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                     p,
                     |s| {
                         s.config.close_to_tray = !s.config.close_to_tray;
-                        let _ = s.config.save();
+                        s.save_config();
                     },
                 ))
                 .child(el().w_full().h(1.0).fill(p.divider))
@@ -1008,7 +1008,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                     p,
                     |s| {
                         s.config.start_in_background = !s.config.start_in_background;
-                        let _ = s.config.save();
+                        s.save_config();
                     },
                 ))
                 .child(el().w_full().h(1.0).fill(p.divider))
@@ -1020,7 +1020,7 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                     p,
                     |s| {
                         s.config.lock_on_close = !s.config.lock_on_close;
-                        let _ = s.config.save();
+                        s.save_config();
                     },
                 )),
         );

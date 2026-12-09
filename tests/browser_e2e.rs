@@ -331,7 +331,7 @@ fn registers_and_signs_in(browser: Browser, program: &str) {
 
     // passGUI, listening where the native host will look for it.
     let (socket, inbox) = listen(root.path());
-    let mut state = AppState::new(backend.clone(), None);
+    let mut state = AppState::new(backend.clone(), None, None);
     state.passkey_touch_id = false;
 
     let (results_tx, results) = mpsc::channel();
@@ -642,7 +642,7 @@ fn chromium_fills_a_login_from_the_extension() {
         )
         .unwrap();
     let (socket, inbox) = listen(root.path());
-    let mut state = AppState::new(backend, None);
+    let mut state = AppState::new(backend, None, None);
     // Opened once in passGUI, so the site index knows the entry's URL; its path doesn't say.
     state.select_entry("websites/erin".into());
 
