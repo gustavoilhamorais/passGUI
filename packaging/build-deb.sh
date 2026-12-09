@@ -25,6 +25,7 @@ mkdir -p \
 install -m 0755 "$ROOT_DIR/target/release/passgui" "$STAGE_DIR/usr/bin/passgui"
 # What browsers start for passGUI's extension (README, "Browser extension").
 install -m 0755 "$ROOT_DIR/target/release/passgui-native-host" "$STAGE_DIR/usr/bin/passgui-native-host"
+"$ROOT_DIR/packaging/build-relay.sh" "$STAGE_DIR/usr/bin/passgui-native-relay"
 install -m 0644 "$ROOT_DIR/packaging/passgui.desktop" "$STAGE_DIR/usr/share/applications/passgui.desktop"
 install -m 0644 "$ROOT_DIR/packaging/passgui.metainfo.xml" "$STAGE_DIR/usr/share/metainfo/io.github.passgui.metainfo.xml"
 install -m 0644 "$ROOT_DIR/LICENSE" "$STAGE_DIR/usr/share/doc/$PKG_NAME/copyright"

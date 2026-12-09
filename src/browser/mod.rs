@@ -3,6 +3,7 @@
 //! the running passGUI over a Unix socket ([`ipc`]). passGUI checks every request, asks the
 //! user before any passkey is used or made, and keeps all keys and decryption to itself.
 
+pub mod flatpak;
 pub mod hosts;
 pub mod ipc;
 pub mod protocol;

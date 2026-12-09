@@ -8,7 +8,7 @@ keywords = ["pass", "password-manager", "gpg", "gui", "rune"]
 categories = ["gui", "cryptography", "command-line-utilities"]
 
 [workspace]
-members = ["crates/passgui-touchid"]
+members = ["crates/passgui-touchid", "crates/passgui-ipc", "crates/passgui-native-relay"]
 
 [lib]
 name = "passgui"
@@ -31,6 +31,7 @@ name = "passgui-native-host"
 path = "src/native_host/main.rs"
 
 [dependencies]
+passgui-ipc = { path = "crates/passgui-ipc" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "native-file-dialog", "png", "svg", "wayland-csd-title", "x11"] }
 zeroize = { version = "1.8", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

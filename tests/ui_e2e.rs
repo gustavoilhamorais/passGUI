@@ -844,3 +844,50 @@ fn a_maximized_window_is_restored() {
     rt.frame(3.0);
     assert!(!rt.state.unmaximize_pending);
 }
+
+#[test]
+fn flatpak_browser_card_opens_confirmation_dialog_and_cancels_back_to_settings() {
+    use passgui::browser::flatpak::{FlatpakState, FlatpakStatus, override_diff};
+    use passgui::browser::hosts::Setup;
+    use std::path::PathBuf;
+
+    let mut state = AppState::demo(true);
+    state.browser_setup = Setup {
+        detected: vec!["Firefox"],
+        registered: vec![],
+        host_installed: true,
+        relay_installed: true,
+        flatpak: vec![FlatpakStatus {
+            app_id: "com.google.Chrome",
+            name: "Google Chrome (Flatpak)",
+            state: FlatpakState::NotEnabled,
+            override_path: PathBuf::from(
+                "/home/demo/.local/share/flatpak/overrides/com.google.Chrome",
+            ),
+            override_diff: override_diff(None),
+            existing_override: None,
+            manifest_path: PathBuf::from(
+                "/home/demo/.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts/io.github.passgui.json",
+            ),
+        }],
+    };
+    state.modal = Some(ModalState::Settings);
+
+    let mut rt = runtime_sized(state, (1080.0, 1600.0));
+    rt.frame(1.0);
+    assert!(
+        rt.find("settings-flatpak-card-com.google.Chrome").is_some(),
+        "Flatpak browser card should render in Settings"
+    );
+
+    tap(&mut rt, "settings-flatpak-setup-com.google.Chrome");
+    assert!(matches!(
+        rt.state.modal,
+        Some(ModalState::ConfirmFlatpakBrowser(_))
+    ));
+    assert!(rt.find("confirm-flatpak-browser-modal").is_some());
+    assert!(rt.find("flatpak-override-diff").is_some());
+
+    tap(&mut rt, "flatpak-confirm-cancel-btn");
+    assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+}

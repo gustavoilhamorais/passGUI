@@ -9,27 +9,22 @@
 //! may start this program.
 
 use passgui::browser::hosts::LAUNCHER_FILE;
-use passgui::browser::ipc::{self, read_frame, write_frame};
-use serde_json::{Value, json};
-use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Browsers refuse messages from a host larger than this.
-const MAX_TO_BROWSER: usize = 1024 * 1024;
 const LAUNCH_WAIT: Duration = Duration::from_secs(15);
 
 fn main() {
-    let socket = ipc::socket_path();
-    let stream = ipc::connect(&socket)
+    let socket = passgui_ipc::socket_path();
+    let stream = passgui_ipc::connect(&socket)
         .ok()
         .or_else(|| launch_and_connect(&socket));
     let result = match stream {
-        Some(stream) => relay(stream),
-        None => refuse_all(),
+        Some(stream) => passgui_ipc::relay(stream),
+        None => passgui_ipc::refuse_all("passGUI isn't running and couldn't be started."),
     };
     if let Err(e) = result {
         eprintln!("passgui-native-host: {e}");
@@ -51,7 +46,7 @@ fn launch_and_connect(socket: &Path) -> Option<UnixStream> {
         .ok()?;
     let start = Instant::now();
     while start.elapsed() < LAUNCH_WAIT {
-        if let Ok(s) = ipc::connect(socket) {
+        if let Ok(s) = passgui_ipc::connect(socket) {
             return Some(s);
         }
         std::thread::sleep(Duration::from_millis(150));
@@ -70,51 +65,4 @@ fn launcher() -> Option<PathBuf> {
         }
     }
     Some(dir.join("passgui")).filter(|p| p.is_file())
-}
-
-fn relay(stream: UnixStream) -> io::Result<()> {
-    let mut to_passgui = stream.try_clone()?;
-    // Browser → passGUI: whole frames, so a message never interleaves with another.
-    std::thread::spawn(move || {
-        let mut stdin = io::stdin().lock();
-        while let Ok(Some(frame)) = read_frame(&mut stdin) {
-            if write_frame(&mut to_passgui, &frame).is_err() {
-                break;
-            }
-        }
-        // The browser closed the port: passGUI sees the connection end.
-        let _ = to_passgui.shutdown(std::net::Shutdown::Both);
-    });
-    // passGUI → browser.
-    let mut from_passgui = stream;
-    let mut stdout = io::stdout().lock();
-    while let Some(frame) = read_frame(&mut from_passgui)? {
-        if frame.len() > MAX_TO_BROWSER {
-            continue;
-        }
-        write_frame(&mut stdout, &frame)?;
-    }
-    Ok(())
-}
-
-/// passGUI couldn't be reached: every request gets an `unavailable` answer, so the extension
-/// can say so (and fall back to the browser's own passkeys).
-fn refuse_all() -> io::Result<()> {
-    let mut stdin = io::stdin().lock();
-    let mut stdout = io::stdout().lock();
-    while let Some(frame) = read_frame(&mut stdin)? {
-        let id = serde_json::from_slice::<Value>(&frame)
-            .ok()
-            .and_then(|v| v.get("id").cloned())
-            .unwrap_or(Value::Null);
-        let body = json!({
-            "id": id,
-            "ok": false,
-            "error": "unavailable",
-            "message": "passGUI isn't running and couldn't be started.",
-        });
-        write_frame(&mut stdout, &serde_json::to_vec(&body)?)?;
-        stdout.flush()?;
-    }
-    Ok(())
 }

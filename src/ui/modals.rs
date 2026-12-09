@@ -49,6 +49,7 @@ pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32))
         ModalState::ConfirmDeletePasskey { path } => confirm_delete_passkey_modal(path, p),
         ModalState::ImportPasskeys(preview) => import_passkeys_modal(preview, p),
         ModalState::ExportPasskeys { single } => export_passkeys_modal(s, single.as_deref(), p),
+        ModalState::ConfirmFlatpakBrowser(status) => confirm_flatpak_browser_modal(status, p),
     };
 
     Some(
@@ -1171,7 +1172,7 @@ fn keyring_modal(m: &KeyringModal, p: Palette) -> El {
 /// Settings' warning that the desktop keyring unlocks the vault.
 /// A card with a glyph, a line of status and a caption, and controls on the right.
 fn status_card(
-    key: &'static str,
+    key: impl Into<String>,
     glyph: &'static Icon,
     status: &str,
     caption: &str,
@@ -1266,17 +1267,100 @@ fn browser_block(s: &AppState, p: Palette) -> El {
             .on_press(|s: &mut AppState| s.uninstall_browser_hosts()),
         );
     }
+    let mut cards = col().w_full().gap(8.0).child(status_card(
+        "settings-browser-card",
+        &glyphs::GLOBE,
+        &status,
+        caption,
+        controls,
+        p,
+    ));
+    for fp in &setup.flatpak {
+        use crate::browser::flatpak::FlatpakState;
+        let app_id = fp.app_id;
+        let (fp_status, fp_caption, setup_btn, show_remove) = match fp.state {
+            FlatpakState::Proxy { registered: true } => (
+                format!("{} · enabled via proxy", fp.name),
+                "No sandbox override needed; shares ~/.mozilla/native-messaging-hosts with native Firefox.",
+                None,
+                true,
+            ),
+            FlatpakState::Proxy { registered: false } => (
+                format!("{} · uses native messaging proxy", fp.name),
+                "No sandbox override needed; uses the host manifest.",
+                Some("Set up…"),
+                false,
+            ),
+            FlatpakState::Enabled => (
+                format!("{} · enabled", fp.name),
+                "Read-only socket and relay. Start passGUI before opening, or restart the browser \
+                 after changes.",
+                None,
+                true,
+            ),
+            FlatpakState::NeedsUpdate => (
+                format!("{} · update override", fp.name),
+                if setup.relay_installed {
+                    "Manifest exists, but read-only socket/relay override tokens are missing."
+                } else {
+                    "passgui-native-relay isn't installed next to passGUI. Install passGUI from \
+                     its package, or build it with cargo."
+                },
+                setup.relay_installed.then_some("Update…"),
+                true,
+            ),
+            FlatpakState::NotEnabled => (
+                format!("{} · not enabled", fp.name),
+                if setup.relay_installed {
+                    "Sandboxed Flatpak. Requires a read-only override for passGUI's socket and relay."
+                } else {
+                    "passgui-native-relay isn't installed next to passGUI. Install passGUI from \
+                     its package, or build it with cargo."
+                },
+                setup.relay_installed.then_some("Set up…"),
+                false,
+            ),
+        };
+        let mut fp_controls = row().gap(6.0).center_y();
+        if let Some(btn_label) = setup_btn {
+            fp_controls = fp_controls.child(
+                kit::button(
+                    format!("settings-flatpak-setup-{app_id}"),
+                    btn_label,
+                    None,
+                    Tone::Secondary,
+                    p,
+                )
+                .label(format!("Review sandbox override for {}", fp.name))
+                .on_press(move |s: &mut AppState| s.open_flatpak_confirm(app_id)),
+            );
+        }
+        if show_remove {
+            fp_controls = fp_controls.child(
+                kit::button(
+                    format!("settings-flatpak-remove-{app_id}"),
+                    "Remove",
+                    None,
+                    Tone::Ghost,
+                    p,
+                )
+                .label(format!("Remove passGUI integration from {}", fp.name))
+                .on_press(move |s: &mut AppState| s.uninstall_flatpak_browser(app_id)),
+            );
+        }
+        cards = cards.child(status_card(
+            format!("settings-flatpak-card-{app_id}"),
+            &glyphs::SHIELD,
+            &fp_status,
+            fp_caption,
+            fp_controls,
+            p,
+        ));
+    }
     setting_block(
         "Browser integration",
         "Chrome, Chromium, Brave, Edge, Vivaldi and Firefox",
-        status_card(
-            "settings-browser-card",
-            &glyphs::GLOBE,
-            &status,
-            caption,
-            controls,
-            p,
-        ),
+        cards,
         p,
     )
 }
@@ -1358,14 +1442,146 @@ fn passkeys_block(s: &AppState, p: Palette) -> El {
     )
 }
 
-/// Closing an import or export opened from Settings goes back to Settings.
+/// Closing an import, export, or Flatpak confirmation opened from Settings goes back to Settings.
 fn back_to_settings(s: &mut AppState) {
     s.modal = match s.modal {
-        Some(ModalState::ImportPasskeys(_)) | Some(ModalState::ExportPasskeys { single: None }) => {
-            Some(ModalState::Settings)
-        }
+        Some(ModalState::ImportPasskeys(_))
+        | Some(ModalState::ExportPasskeys { single: None })
+        | Some(ModalState::ConfirmFlatpakBrowser(_)) => Some(ModalState::Settings),
         _ => None,
     };
+}
+
+fn confirm_flatpak_browser_modal(
+    status: &crate::browser::flatpak::FlatpakStatus,
+    p: Palette,
+) -> El {
+    let uses_proxy = matches!(
+        status.state,
+        crate::browser::flatpak::FlatpakState::Proxy { .. }
+    );
+    let title = format!("Allow {}?", status.name);
+    let mut body = col().w_full().gap(12.0);
+
+    if uses_proxy {
+        body = body.child(
+            text(format!(
+                "This Firefox Flatpak already has the native messaging proxy enabled. passGUI \
+                 will write only the host manifest at {} (shared with native Firefox if \
+                 installed) and will not change any Flatpak sandbox override.",
+                status.manifest_path.display()
+            ))
+            .font(font::CAPTION)
+            .color(p.text_secondary)
+            .wrap(),
+        );
+    } else {
+        let diff_box = col()
+            .key("flatpak-override-diff")
+            .w_full()
+            .padding(12.0)
+            .gap(6.0)
+            .radius(RADIUS_LG)
+            .fill(p.input_bg)
+            .border(1.0, p.border_subtle)
+            .child(
+                text(format!("{}", status.override_path.display()))
+                    .font(font::MONO_SMALL)
+                    .color(p.text_muted)
+                    .truncate(),
+            )
+            .child(
+                text(status.override_diff.clone())
+                    .font(font::MONO_SMALL)
+                    .color(p.text)
+                    .wrap(),
+            )
+            .child(
+                text(format!("Manifest: {}", status.manifest_path.display()))
+                    .font(font::CAPTION)
+                    .color(p.text_faint)
+                    .wrap(),
+            );
+        body = body.child(diff_box);
+    }
+
+    let capabilities = col()
+        .w_full()
+        .padding(12.0)
+        .gap(6.0)
+        .radius(RADIUS_LG)
+        .fill(p.warning_soft)
+        .border(1.0, p.warning.alpha(0.35))
+        .child(
+            text("What this browser can ask passGUI for")
+                .font(font::BODY_STRONG)
+                .color(p.text),
+        )
+        .child(
+            text(
+                "• Matching logins for a site (without unlocking): entry path, name, folder, \
+                 username, and whether a one-time code exists.\n\
+                 • Fill & copy (when unlocked, no second click): username, password, and current \
+                 one-time code. If locked, a fill waits and completes on the next unlock.\n\
+                 • Passkeys: always requires your explicit click in passGUI's window.",
+            )
+            .font(font::CAPTION)
+            .color(p.text_secondary)
+            .wrap(),
+        );
+
+    let boundaries = col()
+        .w_full()
+        .gap(4.0)
+        .child(
+            text("Not shared with this browser")
+                .font(font::BODY_STRONG)
+                .color(p.text),
+        )
+        .child(
+            text(
+                "Your password store files, GPG keys / gpg-agent, ~/.config/passgui/sites.json, \
+                 and host command execution (flatpak-spawn is never enabled). Start passGUI \
+                 before opening this browser, or restart the browser once after enabling. You \
+                 still install the extension yourself in the browser.",
+            )
+            .font(font::CAPTION)
+            .color(p.text_muted)
+            .wrap(),
+        );
+
+    body = body.child(capabilities).child(boundaries);
+
+    let confirm_label = if uses_proxy {
+        "Install manifest"
+    } else {
+        "Apply override & install"
+    };
+    let buttons = vec![
+        kit::button("flatpak-confirm-cancel-btn", "Cancel", None, Tone::Ghost, p)
+            .on_press(back_to_settings),
+        kit::button(
+            "flatpak-confirm-apply-btn",
+            confirm_label,
+            None,
+            Tone::Primary,
+            p,
+        )
+        .on_press(|s: &mut AppState| s.confirm_install_flatpak_browser()),
+    ];
+
+    shell_closing(
+        "confirm-flatpak-browser-modal",
+        (&glyphs::SHIELD, p.accent_fg, p.accent_soft),
+        &title,
+        Some(status.app_id),
+        540.0,
+        None,
+        body,
+        footer_buttons(buttons),
+        p,
+        back_to_settings,
+    )
 }
 
 fn import_passkeys_modal(pv: &ImportPreview, p: Palette) -> El {
