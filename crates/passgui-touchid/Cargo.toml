@@ -3,11 +3,12 @@ name = "passgui-touchid"
 version = "0.2.0"
 edition = "2024"
 license = "Unlicense"
-description = "passGUI's LocalAuthentication (Touch ID) prompt: the one crate of passGUI with unsafe code"
+description = "passGUI's macOS system calls (the Touch ID prompt, the window over the browser): the one crate of passGUI with unsafe code"
 publish = false
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSArray", "NSEnumerator"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LAError", "LAPublicDefines", "block2"] }
 block2 = "0.6"

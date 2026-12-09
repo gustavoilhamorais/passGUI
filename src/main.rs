@@ -445,6 +445,18 @@ fn main() {
     .keep_running()
     .release_gpu_when_closed()
     .on_close(on_close);
+    // While a site waits on a passkey prompt (or on the lock screen before it), the window floats
+    // over the browser: macOS won't let passGUI take the focus from it.
+    #[cfg(target_os = "macos")]
+    {
+        let mut floating = false;
+        app = app.on_frame_drawn(move |rt| {
+            let waiting = rt.state.passkey_prompt.is_some();
+            if waiting != floating && passgui_touchid::front::float_windows(waiting) {
+                floating = waiting;
+            }
+        });
+    }
 
     let handle = app.handle();
     if let Ok(mut guard) = wake_slot.lock() {

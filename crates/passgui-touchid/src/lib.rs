@@ -3,6 +3,10 @@
 //! keeping it here lets both of passGUI's own crates `forbid(unsafe_code)`.
 //!
 //! On other systems there is no sheet: `biometrics_available` is false and `confirm` refuses.
+//!
+//! [`front`] keeps passGUI's window over the browser while a site waits on it.
+
+pub mod front;
 
 #[cfg(target_os = "macos")]
 mod macos {
