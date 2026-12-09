@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "passGUI",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Passkeys and logins from your pass store, through the passGUI app.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6lrqbMAnZ6P2lXpkLpS5tyI/U2Xo7kde6FVknzYcGbl135dQP7iM15mCzn8tmbY4n98oPZjv+CfJK4aVPDifOgLnj1lhf+fl+H8GEdmP/sXsdPFw0MCyx/IETtzQp7m/pMBtyum5rMo7Dqpa+7IhwgoatIAl49Og2TFcsthnGEESZ5Rc775iFuZjnEMqNMrIqnLlLxKQx/0sF0yXbg6OWAu6HuH2pHxMSUUQZ6b+XO724vuAmxqgOI7sc51+7EbSAhvgTWSnQdOZ2ZZF6F9IBewo3kGairgqL/277DttwcrN+v9+fHGZDNRuFnaNiFyLT1TUqyQCHA9ei+XMauBD0wIDAQAB",
   "minimum_chrome_version": "111",

@@ -1,6 +1,6 @@
 [package]
 name = "passgui-native-relay"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "Unlicense"
 description = "Minimal relay-only Native Messaging host for sandboxed Flatpak browsers: relays frames to passGUI's Unix socket and never spawns host processes"
