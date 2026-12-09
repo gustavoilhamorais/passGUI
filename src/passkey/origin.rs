@@ -98,10 +98,11 @@ pub fn effective_rp_id(origin: &str, requested: Option<&str>) -> Result<String, 
     Ok(rp_id)
 }
 
-/// The registrable domain ("eTLD+1") of a host: `login.github.com` → `github.com`.
+/// The registrable domain ("eTLD+1") of a host: `login.github.com` → `github.com`. Every
+/// `*.localhost` is the one site `localhost`, as development servers are.
 pub fn registrable_domain(host: &str) -> Option<&str> {
     if is_localhost(host) {
-        return Some(host);
+        return Some("localhost");
     }
     psl::domain_str(host)
 }
@@ -258,6 +259,7 @@ mod tests {
         );
         assert_eq!(registrable_domain("co.uk"), None);
         assert_eq!(registrable_domain("localhost"), Some("localhost"));
+        assert_eq!(registrable_domain("app.localhost"), Some("localhost"));
     }
 
     #[test]
