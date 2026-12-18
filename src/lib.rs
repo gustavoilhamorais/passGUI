@@ -7,6 +7,7 @@ pub mod generator;
 #[cfg(target_os = "macos")]
 pub mod keychain;
 pub mod onboarding;
+pub mod orkestia;
 pub mod pass_format;
 pub mod passkey;
 pub mod setup;

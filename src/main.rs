@@ -3,13 +3,14 @@
 use passgui::app_state::{AppState, EditorModal, GeneratorModal, LockScreen, ModalState};
 use passgui::config::AppConfig;
 use passgui::onboarding::{Onboarding, Origin, Step};
+use passgui::orkestia::state::{OrkestiaForm, demo as orkestia_demo};
 use passgui::setup::{InstallHint, KexAdvice, RemoteReport, SshClient, StoreInfo};
 use passgui::tray::{build_tray_menu, start_tray};
 use passgui::ui::icons::{export_hicolor_icons, export_macos_iconset, tray_icon};
 use passgui::ui::{DEFAULT_WINDOW, MAX_WINDOW, MIN_WINDOW, on_key, poll, view};
 use passgui::unlock::UnlockMode;
 use passgui::vault::PassBackend;
-use passgui::worker::VaultWorker;
+use passgui::worker::{Backends, VaultWorker};
 use rune::{App, AppSpec, Tx, WindowOptions};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +28,8 @@ fn init_state() -> AppState {
         .cloned()
         .unwrap_or_else(|| PassBackend::from_env(None));
     let wake_handle = WAKE_SLOT.get_or_init(|| Arc::new(Mutex::new(None))).clone();
-    let worker = VaultWorker::spawn(backend.clone(), move || {
+    let backends = Backends::new(backend.clone(), passgui::orkestia::KeyStore::System);
+    let worker = VaultWorker::spawn(backends, move || {
         if let Ok(guard) = wake_handle.lock()
             && let Some(handle) = guard.as_ref()
         {
@@ -500,6 +502,47 @@ fn main() {
             }),
             ("onboarding-git", |s| onboarding_scene(s, Step::Git)),
             ("onboarding-done", |s| onboarding_scene(s, Step::Done)),
+            ("orkestia-connect", |s| {
+                *s = AppState::demo(true);
+                s.config.orkestia = None;
+                s.orkestia.form = OrkestiaForm::for_connection(&orkestia_demo::connection());
+                s.orkestia.form.key = rune::TextEdit::new("ork_demo_not_a_real_key").secure();
+                s.orkestia.form.report = Some(orkestia_demo::report());
+                s.modal = Some(ModalState::Orkestia);
+            }),
+            ("orkestia-settings", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_vault(s);
+                s.modal = Some(ModalState::Settings);
+            }),
+            ("orkestia-vault", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_vault(s);
+            }),
+            ("orkestia-folder", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_vault(s);
+                s.selected_folder = Some("team".into());
+                s.rebuild_filter();
+            }),
+            ("orkestia-delete", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_vault(s);
+                s.modal = Some(ModalState::ConfirmDelete {
+                    path: "team/ops/grafana-admin".into(),
+                });
+            }),
+            ("orkestia-new-version", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_vault(s);
+                s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_version(
+                    "team/ops/grafana-admin",
+                ))));
+            }),
+            ("onboarding-orkestia", |s| {
+                onboarding_scene(s, Step::Orkestia);
+                s.orkestia.form = OrkestiaForm::for_connection(&orkestia_demo::connection());
+            }),
             ("editor", |s| {
                 *s = AppState::demo(true);
                 s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_entry(Some(
