@@ -95,7 +95,8 @@ pub fn list_pane(
                 .child(icon(&glyphs::SORT, 15.0).color(p.text_muted))
                 .child(text(sort_label).font(font::LABEL).color(p.text_secondary)),
         )
-        .child({
+        // Deep search reads every value: the Orkestia Vault keeps them sealed.
+        .children((!s.is_orkestia()).then(|| {
             let b = kit::icon_button(
                 "deep-search-btn",
                 &glyphs::GREP,
@@ -115,7 +116,7 @@ pub fn list_pane(
                     s.request_decrypt(WorkerRequest::DeepSearch { query: q });
                 }
             })
-        });
+        }));
 
     let search = search_field(&s.search, p);
 
@@ -162,7 +163,9 @@ pub fn list_pane(
             }
         }
     } else if live_indices.is_empty() {
-        items = items.child(if s.entries.is_empty() && s.store_missing() {
+        items = items.child(if s.is_orkestia() && s.entries.is_empty() {
+            orkestia_empty(s, p)
+        } else if s.entries.is_empty() && s.store_missing() {
             // The onboarding was closed before a vault was set up, or the store moved away.
             empty_list(
                 &glyphs::FOLDER,
@@ -225,6 +228,8 @@ pub fn list_pane(
                 entry.folder.replace('/', " / ")
             };
 
+            // A sealed vault releases no value to copy.
+            let quick_copy_shown = !s.is_orkestia() || s.orkestia.releases_values;
             let quick_copy = kit::icon_button_sized(
                 format!("quick-copy:{}", entry.path),
                 &glyphs::COPY,
@@ -232,7 +237,14 @@ pub fn list_pane(
                 28.0,
                 p,
             )
-            .group_opacity(if is_selected { 1.0 } else { 0.0 }, 1.0)
+            .group_opacity(
+                match (quick_copy_shown, is_selected) {
+                    (false, _) => 0.0,
+                    (true, true) => 1.0,
+                    (true, false) => 0.0,
+                },
+                if quick_copy_shown { 1.0 } else { 0.0 },
+            )
             .on_press(move |s: &mut AppState| {
                 s.request_decrypt(WorkerRequest::QuickCopyPassword {
                     path: copy_path.clone(),
@@ -309,6 +321,46 @@ pub fn list_pane(
                 .scroll(ScrollSpec::default())
                 .child(items),
         )
+}
+
+/// The Orkestia Vault's empty list: opening, why it didn't open, or nothing under the prefix.
+fn orkestia_empty(s: &AppState, p: Palette) -> El {
+    if s.orkestia.opening {
+        return empty_list(
+            &glyphs::VAULT,
+            "Opening the Orkestia Vault…",
+            "Listing the paths this API key can see.",
+            p,
+        );
+    }
+    if let Some(err) = &s.orkestia.error {
+        return empty_list(&glyphs::ALERT, "The Orkestia Vault didn't open", err, p).child(
+            kit::button(
+                "list-orkestia-settings",
+                "Connection settings",
+                Some(&glyphs::SLIDERS),
+                kit::Tone::Secondary,
+                p,
+            )
+            .on_press(|s: &mut AppState| s.open_orkestia_dialog()),
+        );
+    }
+    empty_list(
+        &glyphs::VAULT,
+        "No secrets here yet",
+        &format!(
+            "This API key sees no secrets{}. Create one with New item or {}.",
+            s.orkestia
+                .open
+                .as_ref()
+                .map(|o| o.conn.prefix.as_str())
+                .filter(|p| !p.is_empty())
+                .map(|p| format!(" under {p}/"))
+                .unwrap_or_default(),
+            kit::shortcut_label('n')
+        ),
+        p,
+    )
 }
 
 fn search_field(edit: &TextEdit, p: Palette) -> El {

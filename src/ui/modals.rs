@@ -39,9 +39,9 @@ static SHAKE: [Beat; 6] = [
 pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32)) -> Option<El> {
     let modal = s.modal.as_ref()?;
     let card = match modal {
-        ModalState::Editor(ed) => editor_modal(ed, p),
+        ModalState::Editor(ed) => editor_modal(ed, s.is_orkestia(), p),
         ModalState::Generator(gm) => generator_modal(gm, p),
-        ModalState::ConfirmDelete { path } => confirm_delete_modal(path, p),
+        ModalState::ConfirmDelete { path } => confirm_delete_modal(path, s.is_orkestia(), p),
         ModalState::Rename(ren) => rename_modal(ren, p),
         ModalState::Settings => settings_modal(s, p),
         ModalState::Keyring(m) => keyring_modal(m, p),
@@ -50,6 +50,7 @@ pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32))
         ModalState::ImportPasskeys(preview) => import_passkeys_modal(preview, p),
         ModalState::ExportPasskeys { single } => export_passkeys_modal(s, single.as_deref(), p),
         ModalState::ConfirmFlatpakBrowser(status) => confirm_flatpak_browser_modal(status, p),
+        ModalState::Orkestia => orkestia_modal(s, p),
     };
 
     Some(
@@ -197,14 +198,21 @@ fn footer_buttons(items: Vec<El>) -> El {
     r
 }
 
-fn editor_modal(ed: &EditorModal, p: Palette) -> El {
-    let (title, subtitle) = if ed.is_new {
-        ("New item", "Saved as an encrypted file in your pass store")
-    } else {
-        (
+fn editor_modal(ed: &EditorModal, orkestia: bool, p: Palette) -> El {
+    let (title, subtitle) = match (ed.is_new, orkestia) {
+        (true, false) => ("New item", "Saved as an encrypted file in your pass store"),
+        (false, false) => (
             "Edit item",
             "Re-encrypted with your store's GPG key on save",
-        )
+        ),
+        (true, true) => (
+            "New secret",
+            "Encrypted with your organization's key in the Orkestia Vault",
+        ),
+        (false, true) => (
+            "New version",
+            "The current one stays in the vault's history",
+        ),
     };
 
     let mode_switch = row().w(170.0).child(kit::segmented(
@@ -709,7 +717,7 @@ fn generator_modal(gm: &GeneratorModal, p: Palette) -> El {
     )
 }
 
-fn confirm_delete_modal(path: &str, p: Palette) -> El {
+fn confirm_delete_modal(path: &str, orkestia: bool, p: Palette) -> El {
     let del_path = path.to_owned();
     let name = path.rsplit('/').next().unwrap_or(path);
     let footer = footer_buttons(vec![
@@ -746,10 +754,13 @@ fn confirm_delete_modal(path: &str, p: Palette) -> El {
         Some(path),
         440.0,
         None,
-        text(
+        text(if orkestia {
+            "The secret and every version of it are deleted from the Orkestia Vault. This can't \
+             be undone, and workflows that use it will stop finding it."
+        } else {
             "The encrypted file is removed from your pass store. If the store is a git \
-             repository you can still recover it from history.",
-        )
+             repository you can still recover it from history."
+        })
         .font(font::BODY)
         .color(p.text_secondary)
         .wrap(),
@@ -893,7 +904,17 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                 .radius(RADIUS)
                 .center()
                 .fill(p.accent_soft)
-                .child(icon(&glyphs::FOLDER, 16.0).color(p.accent_fg)),
+                .child(
+                    icon(
+                        if s.is_orkestia() {
+                            &glyphs::VAULT
+                        } else {
+                            &glyphs::FOLDER
+                        },
+                        16.0,
+                    )
+                    .color(p.accent_fg),
+                ),
         )
         .child(
             col()
@@ -908,8 +929,13 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                 )
                 .child(
                     text(format!(
-                        "{} entries{}",
+                        "{} {}{}",
                         s.entries.len(),
+                        if s.is_orkestia() {
+                            "secrets"
+                        } else {
+                            "entries"
+                        },
                         if s.git_status.is_repo { " · git" } else { "" }
                     ))
                     .font(font::CAPTION)
@@ -917,9 +943,15 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                 ),
         )
         .child(
-            kit::button("settings-switch-vault-btn", "Switch…", None, Tone::Secondary, p)
-                .label("Switch or set up a vault")
-                .on_press(|s: &mut AppState| s.open_onboarding(true)),
+            kit::button(
+                "settings-switch-vault-btn",
+                "Switch…",
+                None,
+                Tone::Secondary,
+                p,
+            )
+            .label("Switch or set up a vault")
+            .on_press(|s: &mut AppState| s.open_onboarding(true)),
         );
 
     let mut body = col().w_full().gap(16.0).child(vault);
@@ -1025,7 +1057,13 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                     },
                 )),
         );
-    let body = body.child(browser_block(s, p)).child(passkeys_block(s, p));
+    let body = body.child(crate::ui::orkestia::settings_block(s, p));
+    // The browser extension and passkeys work on the pass store.
+    let body = if s.is_orkestia() {
+        body
+    } else {
+        body.child(browser_block(s, p)).child(passkeys_block(s, p))
+    };
 
     shell(
         "settings-modal",
@@ -1043,6 +1081,90 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
         ]),
         p,
     )
+}
+
+/// Settings → Orkestia Vault → Connect: server, organization, mount, API key; a test before
+/// anything is saved.
+fn orkestia_modal(s: &AppState, p: Palette) -> El {
+    let form = &s.orkestia.form;
+    let testing = form.busy == Some("Testing…");
+    let connecting = form.busy == Some("Connecting…");
+    let mut buttons = Vec::new();
+    if s.config.orkestia.is_some() {
+        buttons.push(
+            kit::button(
+                "orkestia-disconnect-btn",
+                "Disconnect",
+                None,
+                Tone::Danger,
+                p,
+            )
+            .label("Disconnect and delete the saved API key")
+            .on_press(|s: &mut AppState| s.orkestia_disconnect()),
+        );
+        buttons.push(el().grow(1.0));
+    }
+    buttons.push(
+        kit::button("orkestia-cancel-btn", "Cancel", None, Tone::Ghost, p)
+            .on_press(|s: &mut AppState| s.open_settings()),
+    );
+    buttons.push(if testing {
+        busy_chip("orkestia-test-btn", "Testing…", p)
+    } else {
+        kit::button(
+            "orkestia-test-btn",
+            "Test connection",
+            Some(&glyphs::SHIELD),
+            Tone::Secondary,
+            p,
+        )
+        .on_press(|s: &mut AppState| s.orkestia_test())
+    });
+    buttons.push(if connecting {
+        busy_chip("orkestia-connect-btn", "Connecting…", p)
+    } else {
+        kit::button(
+            "orkestia-connect-btn",
+            "Connect",
+            Some(&glyphs::VAULT),
+            Tone::Primary,
+            p,
+        )
+        .on_press(|s: &mut AppState| s.orkestia_connect())
+    });
+    shell_closing(
+        "orkestia-modal",
+        (&glyphs::VAULT, p.accent_fg, p.accent_soft),
+        "Connect to the Orkestia Vault",
+        Some("Your organization's secrets over MCP"),
+        540.0,
+        None,
+        crate::ui::orkestia::connect_form(form, p, &SHAKE),
+        footer_buttons(buttons),
+        p,
+        |s| s.open_settings(),
+    )
+}
+
+/// A button's busy state: its label, dimmed, without a press handler.
+fn busy_chip(key: &'static str, label: &str, p: Palette) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label.to_owned())
+        .busy(true)
+        .h(32.0)
+        .px(14.0)
+        .center()
+        .radius(RADIUS)
+        .fill(p.control)
+        .border(1.0, p.border)
+        .cursor(Cursor::Progress)
+        .child(
+            text(label.to_owned())
+                .font(font::LABEL)
+                .color(p.text_secondary),
+        )
 }
 
 fn keyring_modal(m: &KeyringModal, p: Palette) -> El {

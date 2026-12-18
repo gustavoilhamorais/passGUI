@@ -33,9 +33,14 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
                         .child(text("GUI").font(font::WORDMARK).color(p.accent_fg)),
                 )
                 .child(
-                    text("Unix password store")
-                        .font(font::CAPTION)
-                        .color(p.text_muted),
+                    text(if s.is_orkestia() {
+                        "Orkestia Vault"
+                    } else {
+                        "Unix password store"
+                    })
+                    .key("sidebar-vault-kind")
+                    .font(font::CAPTION)
+                    .color(p.text_muted),
                 ),
         );
 
@@ -157,7 +162,9 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
                 .child(scroll_body),
         );
 
-    if s.git_status.is_repo {
+    if s.is_orkestia() {
+        root = root.child(orkestia_card(s, p));
+    } else if s.git_status.is_repo {
         root = root.child(git_card(s, p));
     }
     if s.unlock.mode == UnlockMode::Keyring {
@@ -308,6 +315,80 @@ fn nav_row(
         }));
     }
     r
+}
+
+/// The open Orkestia Vault: organization, mount, and a refresh.
+fn orkestia_card(s: &AppState, p: Palette) -> El {
+    let (dot, status) = match (&s.orkestia.open, &s.orkestia.error, s.orkestia.opening) {
+        (_, _, true) => (p.warning, "Connecting…".to_owned()),
+        (_, Some(_), _) => (p.danger, "Not connected".to_owned()),
+        (Some(_), _, _) => (p.success, "Connected · TLS".to_owned()),
+        _ => (p.text_faint, "Closed".to_owned()),
+    };
+    let (org, mount) = match (&s.orkestia.open, &s.config.orkestia) {
+        (Some(o), _) => (
+            if o.identity.organization_name.is_empty() {
+                o.identity.organization.chars().take(8).collect()
+            } else {
+                o.identity.organization_name.clone()
+            },
+            o.conn.mount.clone(),
+        ),
+        (None, Some(c)) => (c.organization.chars().take(8).collect(), c.mount.clone()),
+        (None, None) => (String::new(), String::new()),
+    };
+    col()
+        .key("orkestia-card")
+        .w_full()
+        .padding(10.0)
+        .gap(8.0)
+        .radius(RADIUS_LG)
+        .fill(p.card)
+        .border(1.0, p.border_subtle)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(icon(&glyphs::VAULT, 15.0).color(p.accent_fg))
+                .child(
+                    text(org)
+                        .font(font::LABEL)
+                        .color(p.text)
+                        .grow(1.0)
+                        .truncate(),
+                )
+                .child(
+                    kit::icon_button_sized(
+                        "orkestia-refresh",
+                        &glyphs::REFRESH,
+                        "Refresh the Orkestia Vault",
+                        26.0,
+                        p,
+                    )
+                    .on_press(|s: &mut AppState| {
+                        match (s.orkestia.open.is_some(), s.config.orkestia.clone()) {
+                            (true, _) => s.request(WorkerRequest::RefreshVault),
+                            (false, Some(conn)) => s.open_orkestia(conn),
+                            (false, None) => {}
+                        }
+                    }),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .child(el().size(7.0, 7.0).radius(3.5).fill(dot))
+                .child(
+                    text(status)
+                        .font(font::CAPTION)
+                        .color(p.text_muted)
+                        .grow(1.0),
+                )
+                .child(text(mount).font(font::COUNT).color(p.text_muted)),
+        )
 }
 
 fn git_card(s: &AppState, p: Palette) -> El {

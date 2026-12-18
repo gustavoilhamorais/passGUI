@@ -69,7 +69,7 @@ pub fn onboarding_layer(s: &AppState, p: Palette, (window_w, window_h): (f32, f3
                 .child(illustration(art, size, p)),
         );
     }
-    for (i, block) in step_blocks(ob, p).into_iter().enumerate() {
+    for (i, block) in step_blocks(s, ob, p).into_iter().enumerate() {
         // A wrapper of its own, so the block keeps its key (buttons, fields) for tests and a11y.
         content = content.child(
             col()
@@ -140,6 +140,7 @@ fn step_name(step: Step) -> &'static str {
         Step::Local => "local",
         Step::Remote => "remote",
         Step::Create => "create",
+        Step::Orkestia => "orkestia",
         Step::Git => "git",
         Step::Done => "done",
     }
@@ -160,6 +161,8 @@ fn art_for(ob: &Onboarding) -> Art {
         Step::Create => Art::Create {
             busy: ob.busy.is_some(),
         },
+        // A vault reached over a secured connection, like a clone over SSH.
+        Step::Orkestia => Art::Remote { secure: None },
         Step::Git => Art::Git,
         Step::Done => Art::Done,
     }
@@ -172,6 +175,7 @@ fn art_caption(step: Step) -> &'static str {
         Step::Local => "ALREADY ON THIS COMPUTER",
         Step::Remote => "OVER SSH, POST-QUANTUM",
         Step::Create => "A FRESH KEY AND VAULT",
+        Step::Orkestia => "YOUR ORGANIZATION'S VAULT",
         Step::Git => "EVERY CHANGE REMEMBERED",
         Step::Done => "READY WHEN YOU ARE",
     }
@@ -226,8 +230,9 @@ fn header(ob: &Onboarding, p: Palette) -> El {
         )
 }
 
-fn step_blocks(ob: &Onboarding, p: Palette) -> Vec<El> {
+fn step_blocks(s: &AppState, ob: &Onboarding, p: Palette) -> Vec<El> {
     match ob.step {
+        Step::Orkestia => orkestia_step(s, p),
         Step::Install => install_step(ob, p),
         Step::Welcome => welcome_step(ob, p),
         Step::Local => local_step(ob, p),
@@ -320,6 +325,58 @@ fn welcome_step(ob: &Onboarding, p: Palette) -> Vec<El> {
             None,
             p,
             |s| s.onboarding_go(Step::Create),
+        ),
+        choice_card(
+            "onb-choice-orkestia",
+            &glyphs::VAULT,
+            "Connect an Orkestia Vault",
+            "Your organization's secrets, with an Orkestia API key",
+            None,
+            p,
+            |s| {
+                s.reset_orkestia_form();
+                s.onboarding_go(Step::Orkestia)
+            },
+        ),
+    ]
+}
+
+fn orkestia_step(s: &AppState, p: Palette) -> Vec<El> {
+    let form = &s.orkestia.form;
+    let testing = form.busy == Some("Testing…");
+    vec![
+        heading(
+            "ORKESTIA VAULT",
+            "Connect an Orkestia Vault",
+            "passGUI lists the secrets your API key can see, without their values, and opens one when you select it. Test the connection first; nothing is saved until you connect.",
+            p,
+        ),
+        crate::ui::orkestia::connect_form(form, p, &SHAKE),
+        actions(
+            vec![
+                back_button(p),
+                if testing {
+                    busy_button("onb-orkestia-test", "Testing…", false, p)
+                } else {
+                    kit::button(
+                        "onb-orkestia-test",
+                        "Test connection",
+                        Some(&glyphs::SHIELD),
+                        Tone::Secondary,
+                        p,
+                    )
+                    .on_press(|s: &mut AppState| s.orkestia_test())
+                },
+                primary_button(
+                    "onb-orkestia-connect",
+                    "Connect",
+                    Some(&glyphs::VAULT),
+                    form.busy.filter(|_| !testing),
+                    p,
+                    |s| s.orkestia_connect(),
+                ),
+            ],
+            p,
         ),
     ]
 }
