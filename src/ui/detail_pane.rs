@@ -20,6 +20,14 @@ pub fn detail_pane(s: &AppState, p: Palette, layout: Layout) -> El {
     let narrow = layout == Layout::Narrow;
 
     if s.decrypting {
+        let (title, body) = if s.is_orkestia() {
+            ("Opening…", format!("Asking the Orkestia Vault for {path}"))
+        } else {
+            (
+                "Decrypting…",
+                format!("Waiting for gpg-agent to open {path}"),
+            )
+        };
         return with_back(
             narrow,
             p,
@@ -27,12 +35,20 @@ pub fn detail_pane(s: &AppState, p: Palette, layout: Layout) -> El {
                 "detail-decrypting",
                 &glyphs::KEY,
                 p.accent_fg,
-                "Decrypting…",
-                &format!("Waiting for gpg-agent to open {path}"),
+                title,
+                &body,
                 None,
                 p,
             ),
         );
+    }
+
+    // An Orkestia Vault secret whose value stays sealed: its metadata only.
+    if s.is_orkestia()
+        && s.active_entry.is_none()
+        && let Some(opened) = s.orkestia.secret.as_deref().filter(|o| o.path == *path)
+    {
+        return render_vault_secret(path, None, Some(opened), s, p, narrow);
     }
 
     let Some(entry) = &s.active_entry else {
@@ -62,7 +78,189 @@ pub fn detail_pane(s: &AppState, p: Palette, layout: Layout) -> El {
         );
     };
 
+    if s.is_orkestia() {
+        let opened = s.orkestia.secret.as_deref().filter(|o| o.path == *path);
+        return render_vault_secret(path, Some(entry), opened, s, p, narrow);
+    }
     render_entry_detail(path, entry, s, p, narrow)
+}
+
+/// An Orkestia Vault secret: its value as a pass entry when the vault released it, then what
+/// the vault says of it (labels, access, versions).
+fn render_vault_secret(
+    path: &str,
+    entry: Option<&ParsedEntry>,
+    opened: Option<&crate::orkestia::OpenedSecret>,
+    s: &AppState,
+    p: Palette,
+    narrow: bool,
+) -> El {
+    let (folder, title) = match path.rsplit_once('/') {
+        Some((f, n)) => (f, n),
+        None => ("", path),
+    };
+    let path_for_edit = path.to_owned();
+    let entry_for_edit = entry.cloned();
+    let path_for_del = path.to_owned();
+    let crumbs = if folder.is_empty() {
+        "Orkestia Vault".to_owned()
+    } else {
+        format!(
+            "Orkestia Vault / {}",
+            folder.split('/').collect::<Vec<_>>().join(" / ")
+        )
+    };
+    let mut toolbar = row()
+        .key("detail-header")
+        .w_full()
+        .max_w(CONTENT_MAX_W)
+        .h(52.0)
+        .gap(4.0)
+        .center_y();
+    if narrow {
+        toolbar = toolbar.child(back_button(p)).child(el().w(2.0));
+    }
+    let toolbar = toolbar
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .center_y()
+                .child(icon(&glyphs::VAULT, 14.0).color(p.text_faint))
+                .child(
+                    text(crumbs)
+                        .key("detail-breadcrumb")
+                        .font(font::CAPTION)
+                        .color(p.text_muted)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
+        )
+        .child(
+            kit::button(
+                "edit-entry-btn",
+                if entry.is_some() {
+                    "Edit"
+                } else {
+                    "New version"
+                },
+                Some(&glyphs::PENCIL),
+                Tone::Secondary,
+                p,
+            )
+            .h(30.0)
+            .on_press(move |s: &mut AppState| {
+                let modal = match &entry_for_edit {
+                    Some(e) => EditorModal::from_existing(&path_for_edit, e),
+                    None => EditorModal::new_version(&path_for_edit),
+                };
+                s.modal = Some(ModalState::Editor(Box::new(modal)));
+            }),
+        )
+        .child(el().w(1.0).h(18.0).ml(4.0).mr(4.0).fill(p.divider))
+        .child(
+            kit::tinted_icon_button(
+                "delete-entry-btn",
+                &glyphs::TRASH,
+                "Delete Entry",
+                p.danger,
+                rune::Color::TRANSPARENT,
+                p.danger_soft,
+            )
+            .on_press(move |s: &mut AppState| {
+                s.modal = Some(ModalState::ConfirmDelete {
+                    path: path_for_del.clone(),
+                });
+            }),
+        );
+
+    let version = opened.map_or(0, |o| o.detail.version);
+    let mut badges = row().gap(6.0).center_y().child(kit::icon_badge(
+        &glyphs::VAULT,
+        "Orkestia Vault",
+        p.accent_fg,
+        p.accent_soft,
+    ));
+    if version > 0 {
+        badges = badges.child(kit::badge(
+            &format!("v{version}"),
+            p.text_secondary,
+            p.control,
+        ));
+    }
+    if opened.is_some_and(|o| o.sealed) {
+        badges = badges.child(kit::icon_badge(
+            &glyphs::LOCK,
+            "Sealed",
+            p.text_secondary,
+            p.control,
+        ));
+    }
+    let hero = row()
+        .key("detail-hero")
+        .w_full()
+        .pt(8.0)
+        .pb(22.0)
+        .gap(16.0)
+        .center_y()
+        .child(kit::avatar(title, 56.0, p))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(
+                    text(title.to_owned())
+                        .key("detail-title")
+                        .font(font::DISPLAY)
+                        .color(p.text)
+                        .truncate(),
+                )
+                .child(
+                    row().gap(8.0).center_y().child(badges).child(
+                        text(path.to_owned())
+                            .font(font::CAPTION)
+                            .color(p.text_faint)
+                            .truncate(),
+                    ),
+                ),
+        );
+
+    let mut body = col()
+        .key("detail-body")
+        .w_full()
+        .max_w(CONTENT_MAX_W)
+        .gap(14.0);
+    if let Some(entry) = entry {
+        body = structured_fields(body, entry, s, p);
+    }
+    if let Some(o) = opened {
+        body = crate::ui::orkestia::secret_fields(body, path, &o.detail, o.sealed, p);
+    }
+
+    col()
+        .key("detail-pane")
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .pl(if narrow { 12.0 } else { 28.0 })
+        .pr(if narrow { 8.0 } else { 20.0 })
+        .pt(8.0)
+        .fill(p.bg)
+        .child(toolbar)
+        .child(
+            col()
+                .key("detail-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .pr(8.0)
+                .pb(24.0)
+                .scroll(ScrollSpec::default())
+                .child(hero)
+                .child(body),
+        )
 }
 
 /// Back to the list, closing the entry (narrow layout).
@@ -157,10 +355,17 @@ fn empty_hero(s: &AppState, p: Palette) -> El {
         .child(el().h(4.0))
         .child(text("Nothing selected").font(font::DISPLAY).color(p.text))
         .child(
-            text(format!(
-                "Pick one of your {} items, or create a new one. Secrets stay encrypted until you open them.",
-                s.entries.len()
-            ))
+            text(if s.is_orkestia() {
+                format!(
+                    "Pick one of the {} secrets this API key can see, or create a new one. Only paths and metadata are listed.",
+                    s.entries.len()
+                )
+            } else {
+                format!(
+                    "Pick one of your {} items, or create a new one. Secrets stay encrypted until you open them.",
+                    s.entries.len()
+                )
+            })
             .font(font::BODY)
             .color(p.text_muted)
             .wrap()

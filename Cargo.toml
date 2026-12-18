@@ -50,6 +50,10 @@ base64 = "0.23"
 psl = "2"
 # Secret Service (desktop keyring) lookups; Rune already builds zbus with async-io.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# The Orkestia Vault's MCP server: a blocking HTTPS client on rustls with the Mozilla roots, and
+# aws-lc-rs for its post-quantum hybrid key exchange (X25519MLKEM768) where the server offers it.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 
 # macOS: draw with Rune's native Metal backend (the default for Mac apps; without this feature a
 # `default-features = false` build falls back to wgpu). Cargo merges these features into the

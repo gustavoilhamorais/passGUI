@@ -195,6 +195,27 @@ After `pass git pull` brings in passkeys or logins from another computer, use Se
 - Firefox keeps an unsigned add-on only until it restarts. A permanent install needs a build signed through addons.mozilla.org, or Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`.
 - Logins whose path doesn't name the site are offered only after passGUI has opened them once, or after **Rebuild index**.
 
+## Orkestia Vault
+
+passGUI can open an organization's [Orkestia](https://orkestia.dev) Vault instead of the pass store: Settings → **Orkestia Vault** → **Connect…**, or **Connect an Orkestia Vault** in the onboarding. It talks to the Orkestia MCP server (`https://mcp.orkestia.dev/mcp` by default) with an Orkestia API key.
+
+![The Orkestia Vault open in passGUI](docs/screenshots/orkestia-vault.png)
+
+- **Connect**: server, organization (taken from the key when left empty), mount (`kv`) and, optionally, a folder to stay under. **Test connection** shows who the key signs in as, its organization and how many secrets it sees; nothing is saved until **Connect**.
+- **Browsing**: the list and the folders come from the secret paths (`vault.secret.list`), metadata only. Selecting one opens its description, labels, access rules and versions (`vault.secret.metadata.get`).
+- **Values**: by default the vault keeps them sealed. Workflows and agents use them by reference, and an API key can't read them back. passGUI then marks the secret **Sealed**. Where the vault does release a value (`vault.secret.read`, audited by the vault), passGUI shows it like a pass entry.
+- **Writing**: **New item** creates a secret only if the path is free (check-and-set 0). **New version** writes over the version you opened and fails if someone changed it since. The description and labels are kept, and a one-line value is stored without pass's trailing newline.
+- **Deleting** asks first, then removes the path with all its versions.
+- **Switching**: **Use pass** in Settings goes back to the pass store, and **Disconnect** deletes the saved key. The browser extension, passkeys, deep search and git sync stay with the pass store.
+
+### Security
+
+- The API key lives in the desktop keyring: the Secret Service on Linux, the login Keychain on macOS. It is never written to `config.json`. The typed key is wiped from the form once saved.
+- The key goes only in the `Authorization` header to the configured server, over TLS. rustls verifies against the Mozilla roots and prefers the X25519MLKEM768 key exchange. `http://` is accepted only for `localhost`, for tests. Redirects aren't followed, and addresses with a user name or password are refused.
+- Every call has a 30 s timeout (10 s to connect) and reads at most 4 MiB.
+- Answers are parsed into JSON whose strings are zeroed on drop. A revealed value lives in `Zeroizing` memory and is dropped on lock, idle timeout, selection change or window close.
+- passGUI logs nothing. Errors are fixed sentences or the vault's own error codes, never server text that could echo a request.
+
 ## Packaging (`.deb` and `.AppImage`)
 
 ```bash
@@ -217,6 +238,8 @@ All tests use isolated ephemeral `GNUPGHOME` and `PASSWORD_STORE_DIR` temporary 
 ```bash
 cargo test
 ```
+
+The Orkestia Vault tests (`tests/orkestia_e2e.rs`) run against a fake MCP server on 127.0.0.1. Its answers are shaped like the real server's (`tests/fixtures/orkestia/`, with every identifier replaced). Keys are kept in memory, never in your keyring.
 
 The onboarding's SSH test needs a server: point it at a bare pass repository reachable with key auth and an already trusted host key.
 

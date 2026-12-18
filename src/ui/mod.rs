@@ -7,6 +7,7 @@ pub mod list_pane;
 pub mod lock;
 pub mod modals;
 pub mod onboarding;
+pub mod orkestia;
 pub mod sidebar;
 pub mod splash;
 pub mod theme;

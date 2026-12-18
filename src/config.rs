@@ -29,6 +29,16 @@ impl ThemeMode {
     }
 }
 
+/// Which vault passGUI opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VaultKind {
+    /// The pass store ([`crate::vault::PassBackend`]).
+    #[default]
+    Pass,
+    /// The Orkestia Vault in [`AppConfig::orkestia`].
+    Orkestia,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -45,6 +55,11 @@ pub struct AppConfig {
     pub recent_entries: Vec<String>,
     /// The store chosen in the onboarding. `--store` beats it; it beats `PASSWORD_STORE_DIR`.
     pub store_dir: Option<String>,
+    /// The Orkestia Vault connected in Settings: server, organization, mount. Its API key is in
+    /// the desktop keyring, never here.
+    pub orkestia: Option<crate::orkestia::Connection>,
+    /// The vault opened at launch.
+    pub vault: VaultKind,
 }
 
 impl Default for AppConfig {
@@ -60,6 +75,8 @@ impl Default for AppConfig {
             passphrase_defaults: PassphraseOptions::default(),
             recent_entries: Vec::new(),
             store_dir: None,
+            orkestia: None,
+            vault: VaultKind::Pass,
         }
     }
 }
@@ -111,6 +128,13 @@ impl AppConfig {
         Ok(())
     }
 
+    /// The Orkestia Vault to open at launch, if that's the vault chosen.
+    pub fn orkestia_at_launch(&self) -> Option<&crate::orkestia::Connection> {
+        self.orkestia
+            .as_ref()
+            .filter(|_| self.vault == VaultKind::Orkestia)
+    }
+
     pub fn record_recent(&mut self, entry_path: &str) {
         self.recent_entries.retain(|p| p != entry_path);
         self.recent_entries.insert(0, entry_path.to_owned());
@@ -135,5 +159,29 @@ mod tests {
         };
         cfg.save_to(&path).unwrap();
         assert_eq!(AppConfig::load_from(&path), cfg);
+    }
+
+    #[test]
+    fn an_orkestia_vault_is_saved_without_its_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let cfg = AppConfig {
+            orkestia: Some(crate::orkestia::Connection {
+                organization: "0f1e2d3c4b5a69788796a5b4c3d2e1f0".into(),
+                ..Default::default()
+            }),
+            vault: VaultKind::Orkestia,
+            ..Default::default()
+        };
+        cfg.save_to(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("mcp.orkestia.dev"));
+        assert!(!raw.to_ascii_lowercase().contains("key"));
+        let loaded = AppConfig::load_from(&path);
+        assert_eq!(loaded, cfg);
+        assert_eq!(loaded.orkestia_at_launch(), cfg.orkestia.as_ref());
+        // An older config.json, without these fields, still opens the pass store.
+        std::fs::write(&path, r#"{"theme":"Dark"}"#).unwrap();
+        assert_eq!(AppConfig::load_from(&path).orkestia_at_launch(), None);
     }
 }

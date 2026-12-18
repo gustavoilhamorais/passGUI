@@ -19,6 +19,8 @@ pub enum Step {
     Local,
     Remote,
     Create,
+    /// Connect an Orkestia Vault instead of a pass store ([`crate::orkestia`]).
+    Orkestia,
     /// Offer `pass git init` (a store without git).
     Git,
     Done,
@@ -29,7 +31,7 @@ impl Step {
     pub fn stage(self) -> usize {
         match self {
             Step::Install | Step::Welcome => 0,
-            Step::Local | Step::Remote | Step::Create => 1,
+            Step::Local | Step::Remote | Step::Create | Step::Orkestia => 1,
             Step::Git => 2,
             Step::Done => 3,
         }
@@ -169,7 +171,7 @@ impl AppState {
             return;
         };
         let back = match ob.step {
-            Step::Local | Step::Remote | Step::Create => Step::Welcome,
+            Step::Local | Step::Remote | Step::Create | Step::Orkestia => Step::Welcome,
             other => other,
         };
         self.onboarding_go(back);
@@ -334,6 +336,10 @@ impl AppState {
     pub fn switch_store(&mut self, dir: PathBuf, lock_after: bool) {
         self.store_dir_display = dir.display().to_string();
         self.store_dir = Some(dir.clone());
+        self.pass_dir = Some(dir.clone());
+        self.vault_kind = crate::config::VaultKind::Pass;
+        self.config.vault = crate::config::VaultKind::Pass;
+        self.orkestia.close_vault();
         self.entries.clear();
         self.folders.clear();
         self.filtered_indices.clear();

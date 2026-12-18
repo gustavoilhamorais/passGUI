@@ -1,3 +1,4 @@
+use crate::orkestia::{KeyStore, VaultBackend, VaultRequest, VaultResponse};
 use crate::pass_format::ParsedEntry;
 use crate::setup::{self, CreateError, CreatedStore, InstallHint, RemoteReport, StoreInfo, Tools};
 use crate::unlock::{self, Passphrase, UnlockError, UnlockStatus};
@@ -81,6 +82,10 @@ pub enum WorkerRequest {
     },
     /// The onboarding's work ([`crate::setup`]).
     Setup(SetupRequest),
+    /// Connect, test, open or forget an Orkestia Vault ([`crate::orkestia`]).
+    Vault(VaultRequest),
+    /// Back to the pass store: closes the Orkestia Vault, and indexes the store.
+    UsePass,
 }
 
 #[derive(Debug)]
@@ -192,6 +197,26 @@ pub enum WorkerResponse {
         git: GitStatus,
     },
     Setup(SetupResponse),
+    Vault(VaultResponse),
+}
+
+/// What the worker works on: the pass store, and the Orkestia Vault while one is open (it then
+/// answers the entry requests).
+pub struct Backends {
+    pub pass: PassBackend,
+    pub orkestia: Option<VaultBackend>,
+    /// Where Orkestia API keys are kept.
+    pub keys: KeyStore,
+}
+
+impl Backends {
+    pub fn new(pass: PassBackend, keys: KeyStore) -> Self {
+        Self {
+            pass,
+            orkestia: None,
+            keys,
+        }
+    }
 }
 
 pub struct VaultWorker {
@@ -200,7 +225,7 @@ pub struct VaultWorker {
 }
 
 impl VaultWorker {
-    pub fn spawn(backend: PassBackend, wake: impl Fn() + Send + 'static) -> Self {
+    pub fn spawn(backend: Backends, wake: impl Fn() + Send + 'static) -> Self {
         let (req_tx, req_rx) = mpsc::channel::<WorkerRequest>();
         let (resp_tx, resp_rx) = mpsc::channel::<WorkerResponse>();
 
@@ -237,8 +262,40 @@ impl VaultWorker {
     }
 }
 
-/// Runs one request against `backend`, which [`WorkerRequest::UseStore`] replaces.
-pub fn handle_request(backend: &mut PassBackend, req: WorkerRequest) -> WorkerResponse {
+/// Runs one request: on the Orkestia Vault while one is open, else on the pass store.
+pub fn handle_request(backends: &mut Backends, req: WorkerRequest) -> WorkerResponse {
+    let req = match req {
+        WorkerRequest::Vault(req) => {
+            return WorkerResponse::Vault(crate::orkestia::handle_vault(
+                &backends.keys,
+                &mut backends.orkestia,
+                req,
+            ));
+        }
+        WorkerRequest::UsePass => {
+            backends.orkestia = None;
+            return WorkerResponse::StoreSwitched {
+                entries: backends.pass.list_entries(),
+                git: backends.pass.git_status(),
+            };
+        }
+        WorkerRequest::UseStore(dir) => {
+            backends.orkestia = None;
+            WorkerRequest::UseStore(dir)
+        }
+        req => match backends.orkestia.as_mut() {
+            Some(vault) => match vault.handle(req) {
+                Ok(resp) => return resp,
+                Err(req) => *req,
+            },
+            None => req,
+        },
+    };
+    handle_pass(&mut backends.pass, req)
+}
+
+/// Runs one request against the pass store, which [`WorkerRequest::UseStore`] replaces.
+pub fn handle_pass(backend: &mut PassBackend, req: WorkerRequest) -> WorkerResponse {
     match req {
         WorkerRequest::UseStore(dir) => {
             *backend = backend.with_store(dir);
@@ -263,7 +320,9 @@ pub fn handle_request(backend: &mut PassBackend, req: WorkerRequest) -> WorkerRe
             git: backend.git_status(),
         },
         WorkerRequest::DecryptEntry { path } => {
-            let result = backend.show(&path).map(|raw| Box::new(ParsedEntry::parse(&raw)));
+            let result = backend
+                .show(&path)
+                .map(|raw| Box::new(ParsedEntry::parse(&raw)));
             WorkerResponse::EntryDecrypted { path, result }
         }
         WorkerRequest::QuickCopyPassword { path } => {
@@ -335,11 +394,16 @@ pub fn handle_request(backend: &mut PassBackend, req: WorkerRequest) -> WorkerRe
         }
         WorkerRequest::Guarded { keygrips, request } => {
             if unlock::is_cached(backend, &keygrips) {
-                handle_request(backend, *request)
+                handle_pass(backend, *request)
             } else {
                 WorkerResponse::PassphraseNeeded { retry: request }
             }
         }
+        // Routed by `handle_request` before the store sees them.
+        WorkerRequest::Vault(_) | WorkerRequest::UsePass => WorkerResponse::VaultRefreshed {
+            entries: backend.list_entries(),
+            git: backend.git_status(),
+        },
     }
 }
 
