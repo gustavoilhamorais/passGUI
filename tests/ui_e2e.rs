@@ -1101,6 +1101,7 @@ fn update_ui_renders_every_state_persists_later_disables_without_key_and_hides_o
 
 #[test]
 fn update_modal_install_button_works_at_min_window_and_hides_with_appimage_reason() {
+    use passgui::update::fetch::Endpoint;
     use passgui::update::install::LaunchedAppImage;
     use passgui::update::manifest::ArtifactKind;
     use passgui::update::package::{APPIMAGE_MAGIC, Package};
@@ -1124,6 +1125,7 @@ fn update_modal_install_button_works_at_min_window_and_hides_with_appimage_reaso
     //    moves the update state into Downloading (with install_after_download armed).
     let mut state = AppState::demo(true);
     state.update.package = Package::AppImage;
+    state.update.endpoint = Ok(Endpoint::github());
     state.update.launched_appimage = Some(LaunchedAppImage::from_path(img_path).unwrap());
     state.update.appimage_reason = None;
     state.update.status = UpdateStatus::Available(avail.clone());
