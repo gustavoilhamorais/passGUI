@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 //! Release-gate checks proving a default build never enables or embeds the test updater.
 
+#[cfg(not(feature = "update-test"))]
 use serde_json::Value;
+#[cfg(not(feature = "update-test"))]
 use std::process::Command;
 
 #[cfg(not(feature = "update-test"))]

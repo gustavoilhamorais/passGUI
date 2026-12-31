@@ -113,12 +113,12 @@ impl Artifact {
     pub fn matches(&self, target: &Target) -> bool {
         match target {
             Target::App { package, os, arch } => {
-                let kind_ok = match (package, self.kind) {
-                    (Package::AppImage, ArtifactKind::AppImage) => true,
-                    (Package::Deb, ArtifactKind::Deb) => true,
-                    (Package::Dmg, ArtifactKind::Dmg) => true,
-                    _ => false,
-                };
+                let kind_ok = matches!(
+                    (package, self.kind),
+                    (Package::AppImage, ArtifactKind::AppImage)
+                        | (Package::Deb, ArtifactKind::Deb)
+                        | (Package::Dmg, ArtifactKind::Dmg)
+                );
                 if !kind_ok {
                     return false;
                 }
