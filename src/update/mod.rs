@@ -6,3 +6,4 @@ pub mod package;
 pub mod state;
 pub mod trust;
 pub mod version;
+pub mod worker;

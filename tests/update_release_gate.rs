@@ -76,3 +76,46 @@ fn default_redirect_rule_refuses_loopback_and_http() {
         assert!(ep.validate_url(bad).is_err(), "must refuse {bad}");
     }
 }
+
+#[cfg(not(feature = "update-test"))]
+#[test]
+fn daily_check_with_listener_makes_no_loopback_connection() {
+    use passgui::app_state::AppState;
+    use passgui::vault::PassBackend;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    listener.set_nonblocking(true).unwrap();
+    let hit = Arc::new(AtomicBool::new(false));
+    let hit_bg = hit.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_bg = stop.clone();
+
+    let handle = std::thread::spawn(move || {
+        while !stop_bg.load(Ordering::Relaxed) {
+            if listener.accept().is_ok() {
+                hit_bg.store(true, Ordering::Relaxed);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+
+    let tmp = tempfile::tempdir().unwrap();
+    let backend = PassBackend::new(tmp.path().join("store"), None);
+    let mut state = AppState::new(backend, None, Some(tmp.path().to_path_buf()));
+    state.config.update_checks_daily = true;
+    assert!(!state.maybe_start_daily_update_check(1_800_000_000));
+    state.check_for_updates_at(1_800_000_000);
+
+    std::thread::sleep(Duration::from_millis(50));
+    stop.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+    assert!(
+        !hit.load(Ordering::Relaxed),
+        "default build must never connect to loopback test listener"
+    );
+}

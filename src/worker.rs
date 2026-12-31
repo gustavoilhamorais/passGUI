@@ -2,8 +2,10 @@ use crate::orkestia::{Client, KeyStore, VaultRequest, VaultResponse, handle_vaul
 use crate::pass_format::ParsedEntry;
 use crate::setup::{self, CreateError, CreatedStore, InstallHint, RemoteReport, StoreInfo, Tools};
 use crate::unlock::{self, Passphrase, UnlockError, UnlockStatus};
+use crate::update::worker::{UpdateRequest, UpdateResponse, handle_update, handle_update_sync};
 use crate::vault::{GitStatus, GrepMatch, PassBackend, VaultEntryMeta};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use zeroize::Zeroizing;
@@ -84,6 +86,9 @@ pub enum WorkerRequest {
     Setup(SetupRequest),
     /// Anything about the Orkestia Vault ([`crate::orkestia`]). It runs on a thread of its own.
     Vault(VaultRequest),
+    /// Automatic update network work ([`crate::update`]). Runs on a third thread and doesn't
+    /// count toward vault requests in flight.
+    Update(UpdateRequest),
 }
 
 #[derive(Debug)]
@@ -196,6 +201,7 @@ pub enum WorkerResponse {
     },
     Setup(SetupResponse),
     Vault(VaultResponse),
+    Update(UpdateResponse),
 }
 
 /// What the worker works on: the pass store, and the Orkestia Vault while one is open.
@@ -219,15 +225,19 @@ impl Backends {
 pub struct VaultWorker {
     pass: Sender<WorkerRequest>,
     orkestia: Sender<VaultRequest>,
+    update: Sender<UpdateRequest>,
     rx: Receiver<WorkerResponse>,
+    /// Requests in flight on the pass and Orkestia lanes (update messages never count).
+    in_flight: AtomicUsize,
 }
 
 impl VaultWorker {
-    /// The pass store and the Orkestia Vault each get a thread: a slow network never holds up
-    /// pass.
+    /// The pass store, Orkestia Vault and updater each get a thread: a slow network or download
+    /// never holds up pass.
     pub fn spawn(backends: Backends, wake: impl Fn() + Send + Clone + 'static) -> Self {
         let (pass_tx, pass_rx) = mpsc::channel::<WorkerRequest>();
         let (orkestia_tx, orkestia_rx) = mpsc::channel::<VaultRequest>();
+        let (update_tx, update_rx) = mpsc::channel::<UpdateRequest>();
         let (resp_tx, resp_rx) = mpsc::channel::<WorkerResponse>();
         let Backends {
             pass: mut store,
@@ -248,45 +258,93 @@ impl VaultWorker {
                 }
             })
             .expect("spawn vault worker thread");
+        let ork_answers = resp_tx.clone();
+        let ork_wake = wake.clone();
         thread::Builder::new()
             .name("passgui-orkestia-worker".into())
             .spawn(move || {
                 while let Ok(req) = orkestia_rx.recv() {
                     let resp = WorkerResponse::Vault(handle_vault(&keys, &mut vault, req));
-                    if resp_tx.send(resp).is_err() {
+                    if ork_answers.send(resp).is_err() {
                         break;
                     }
-                    wake();
+                    ork_wake();
                 }
             })
             .expect("spawn orkestia worker thread");
+        thread::Builder::new()
+            .name("passgui-update-worker".into())
+            .spawn(move || {
+                while let Ok(req) = update_rx.recv() {
+                    let mut closed = false;
+                    handle_update(req, |resp| {
+                        if !closed {
+                            if resp_tx.send(WorkerResponse::Update(resp)).is_err() {
+                                closed = true;
+                            } else {
+                                wake();
+                            }
+                        }
+                    });
+                    if closed {
+                        break;
+                    }
+                }
+            })
+            .expect("spawn update worker thread");
 
         Self {
             pass: pass_tx,
             orkestia: orkestia_tx,
+            update: update_tx,
             rx: resp_rx,
+            in_flight: AtomicUsize::new(0),
         }
     }
 
     pub fn send(&self, req: WorkerRequest) {
         match req {
-            WorkerRequest::Vault(req) => drop(self.orkestia.send(req)),
-            req => drop(self.pass.send(req)),
+            WorkerRequest::Update(req) => drop(self.update.send(req)),
+            WorkerRequest::Vault(req) => {
+                self.in_flight.fetch_add(1, Ordering::SeqCst);
+                if self.orkestia.send(req).is_err() {
+                    self.in_flight.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+            req => {
+                self.in_flight.fetch_add(1, Ordering::SeqCst);
+                if self.pass.send(req).is_err() {
+                    self.in_flight.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
         }
     }
 
     pub fn drain(&self) -> Vec<WorkerResponse> {
         let mut out = Vec::new();
         while let Ok(r) = self.rx.try_recv() {
+            if !matches!(r, WorkerResponse::Update(_)) {
+                let _ = self
+                    .in_flight
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+                        Some(v.saturating_sub(1))
+                    });
+            }
             out.push(r);
         }
         out
+    }
+
+    /// Number of pass and Orkestia requests sent and not yet drained.
+    pub fn in_flight(&self) -> usize {
+        self.in_flight.load(Ordering::SeqCst)
     }
 }
 
 /// Runs one request here and now, for callers without a worker.
 pub fn handle_request(backends: &mut Backends, req: WorkerRequest) -> WorkerResponse {
     match req {
+        WorkerRequest::Update(req) => WorkerResponse::Update(handle_update_sync(req)),
         WorkerRequest::Vault(req) => {
             WorkerResponse::Vault(handle_vault(&backends.keys, &mut backends.vault, req))
         }
@@ -399,8 +457,8 @@ pub fn handle_pass(backend: &mut PassBackend, req: WorkerRequest) -> WorkerRespo
                 WorkerResponse::PassphraseNeeded { retry: request }
             }
         }
-        // Routed to the Orkestia Vault before the store sees it.
-        WorkerRequest::Vault(_) => WorkerResponse::VaultRefreshed {
+        // Routed to the Orkestia Vault or updater before the store sees it.
+        WorkerRequest::Vault(_) | WorkerRequest::Update(_) => WorkerResponse::VaultRefreshed {
             entries: backend.list_entries(),
             git: backend.git_status(),
         },
@@ -438,5 +496,38 @@ fn handle_setup(backend: &PassBackend, req: SetupRequest) -> SetupResponse {
             setup::git_init(backend, &store, email.as_deref())
                 .map(|()| setup::inspect_store(backend, &store)),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn in_flight_counter_tracks_pass_requests_and_returns_to_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = PassBackend::new(dir.path().to_path_buf(), None);
+        let worker = VaultWorker::spawn(Backends::new(backend, KeyStore::memory()), || {});
+        assert_eq!(worker.in_flight(), 0);
+
+        worker.send(WorkerRequest::RefreshVault);
+        worker.send(WorkerRequest::RefreshVault);
+        assert!(worker.in_flight() <= 2);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut drained = 0usize;
+        while drained < 2 && Instant::now() < deadline {
+            drained += worker.drain().len();
+            if drained < 2 {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert_eq!(drained, 2);
+        assert_eq!(
+            worker.in_flight(),
+            0,
+            "in_flight counter must return to zero after draining"
+        );
     }
 }

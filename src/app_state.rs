@@ -313,6 +313,8 @@ pub struct AppState {
     /// Where `config.json` and `sites.json` live. `None` keeps them in memory (demo mode and
     /// tests); `Some(dir)` loads and saves there.
     pub config_dir: Option<PathBuf>,
+    /// Automatic update state machine and persisted floors.
+    pub update: crate::update::worker::AppUpdate,
 }
 
 impl AppState {
@@ -332,6 +334,7 @@ impl AppState {
             .as_deref()
             .map(|d| SiteIndex::load_from(&d.join("sites.json")))
             .unwrap_or_default();
+        let update = crate::update::worker::AppUpdate::load(config_dir.as_deref());
         let launch_orkestia = config.orkestia_at_launch().cloned();
         let sync_backend = if worker.is_none() {
             Some(Backends::new(backend, crate::orkestia::KeyStore::memory()))
@@ -381,6 +384,7 @@ impl AppState {
             passkey_job: None,
             browser_setup: crate::browser::hosts::Setup::default(),
             config_dir,
+            update,
         };
         if let Some(conn) = launch_orkestia {
             state.open_orkestia(conn);
@@ -495,6 +499,7 @@ impl AppState {
             passkey_job: None,
             browser_setup: crate::browser::hosts::Setup::default(),
             config_dir: None,
+            update: crate::update::worker::AppUpdate::for_demo(),
         }
     }
 
@@ -942,6 +947,7 @@ impl AppState {
             }
             WorkerResponse::Setup(resp) => self.apply_setup(resp, tx),
             WorkerResponse::Vault(resp) => self.apply_vault(resp, tx),
+            WorkerResponse::Update(resp) => self.apply_update(resp, tx),
             WorkerResponse::PassphraseNeeded { retry } => {
                 self.engage_lock();
                 if let Some(lock) = self.lock.as_mut() {
@@ -1131,11 +1137,24 @@ impl AppState {
         let has_toast = self.toast.is_some();
         let has_autolock = self.auto_lock_armed();
         let has_prompt = self.passkey_prompt.is_some();
-        has_totp || has_clip || has_toast || has_autolock || has_prompt
+        let has_daily_update = self.config.update_checks_daily
+            && !self.update.package.is_source()
+            && self.update.has_key();
+        let has_update_install = self.update.status.is_installing();
+        has_totp
+            || has_clip
+            || has_toast
+            || has_autolock
+            || has_prompt
+            || has_daily_update
+            || has_update_install
     }
 
     pub fn tick(&mut self, tx: &mut Tx) -> bool {
         let mut changed = self.expire_passkey_prompt();
+        if self.maybe_start_daily_update_check(crate::update::worker::now_unix()) {
+            changed = true;
+        }
         if let Some(toast) = &self.toast
             && Instant::now() >= toast.expires_at
         {
