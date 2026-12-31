@@ -2997,7 +2997,9 @@ fn update_modal(s: &AppState, p: Palette) -> El {
         UpdateStatus::Available(u) | UpdateStatus::Ready { update: u, .. } => {
             match s.update.package {
                 Package::AppImage
-                    if s.update.launched_appimage.is_some() && u.artifact.is_some() =>
+                    if s.update.launched_appimage.is_some()
+                        && s.update.appimage_reason.is_none()
+                        && u.artifact.is_some() =>
                 {
                     footer_btns.push(
                         kit::button(

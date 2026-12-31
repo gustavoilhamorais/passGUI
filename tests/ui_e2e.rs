@@ -823,6 +823,8 @@ fn every_dialog_fits_the_smallest_window() {
                 sha256_hex: "0".repeat(64),
             };
             s.update.package = passgui::update::package::Package::AppImage;
+            s.update.launched_appimage = Some(passgui::update::install::LaunchedAppImage::demo());
+            s.update.appimage_reason = None;
             s.update.status = passgui::update::worker::UpdateStatus::Available(
                 passgui::update::worker::AvailableUpdate {
                     tag: "v0.4.2".into(),
@@ -1095,4 +1097,71 @@ fn update_ui_renders_every_state_persists_later_disables_without_key_and_hides_o
     assert!(rt_locked.find("lock-screen").is_some());
     assert!(rt_locked.find("update-available-btn").is_none());
     assert!(rt_locked.find("update-modal").is_none());
+}
+
+#[test]
+fn update_modal_install_button_works_at_min_window_and_hides_with_appimage_reason() {
+    use passgui::update::install::LaunchedAppImage;
+    use passgui::update::manifest::ArtifactKind;
+    use passgui::update::package::{APPIMAGE_MAGIC, Package};
+    use passgui::update::worker::UpdateStatus;
+
+    let dir = TempDir::new().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let img_path = dir.path().join("passGUI.AppImage");
+    let mut fake_img = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
+    fake_img.extend_from_slice(APPIMAGE_MAGIC);
+    fake_img.extend_from_slice(b"fake-0.4.1");
+    std::fs::write(&img_path, &fake_img).unwrap();
+
+    let avail = sample_available_update(ArtifactKind::AppImage, "passGUI-0.4.2-x86_64.AppImage");
+
+    // 1. Replaceable AppImage: update-install-btn renders inside MIN_WINDOW and tapping it
+    //    moves the update state into Downloading (with install_after_download armed).
+    let mut state = AppState::demo(true);
+    state.update.package = Package::AppImage;
+    state.update.launched_appimage = Some(LaunchedAppImage::from_path(img_path).unwrap());
+    state.update.appimage_reason = None;
+    state.update.status = UpdateStatus::Available(avail.clone());
+    state.modal = Some(ModalState::Update);
+
+    let mut rt = runtime_sized(state, MIN_WINDOW);
+    assert_inside(&rt, "update-modal", MIN_WINDOW.0, Some(MIN_WINDOW.1));
+    assert_inside(&rt, "update-install-btn", MIN_WINDOW.0, Some(MIN_WINDOW.1));
+
+    tap(&mut rt, "update-install-btn");
+    assert!(
+        matches!(
+            rt.state.update.status,
+            UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. }
+        ),
+        "tapping Install and quit should advance state to Downloading/Installing, got {:?}",
+        rt.state.update.status
+    );
+    assert!(rt.state.update.install_after_download);
+
+    // 2. Non-replaceable AppImage (appimage_reason set): update-install-btn must be absent.
+    let mut blocked = AppState::demo(true);
+    blocked.update.package = Package::AppImage;
+    blocked.update.launched_appimage = None;
+    blocked.update.appimage_reason = Some("$APPIMAGE is a symlink".into());
+    blocked.update.status = UpdateStatus::Available(avail);
+    blocked.modal = Some(ModalState::Update);
+
+    let rt_blocked = runtime_sized(blocked, MIN_WINDOW);
+    assert!(rt_blocked.find("update-modal").is_some());
+    assert!(
+        rt_blocked.find("update-install-btn").is_none(),
+        "update-install-btn must be absent when appimage_reason is set"
+    );
+    assert!(
+        rt_blocked
+            .accessibility_json()
+            .to_string()
+            .contains("$APPIMAGE is a symlink")
+    );
 }

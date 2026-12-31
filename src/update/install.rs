@@ -57,6 +57,26 @@ impl LaunchedAppImage {
         })
     }
 
+    /// Synthetic launch identity for demo scenes (`--snap`) and UI layout tests.
+    pub fn demo() -> Self {
+        Self {
+            path: PathBuf::from("/home/demo/Applications/passGUI.AppImage"),
+            identity: FileIdentity {
+                #[cfg(unix)]
+                dev: 0,
+                #[cfg(unix)]
+                ino: 0,
+                size: 16_000_000,
+                #[cfg(unix)]
+                mtime: 1_800_000_000,
+                #[cfg(unix)]
+                mtime_nsec: 0,
+                #[cfg(unix)]
+                mode: 0o755,
+            },
+        }
+    }
+
     pub fn parent_dir(&self) -> Result<&Path, String> {
         self.path
             .parent()

@@ -635,6 +635,9 @@ fn main() {
                     sha256_hex: "0".repeat(64),
                 };
                 s.update.package = passgui::update::package::Package::AppImage;
+                s.update.launched_appimage =
+                    Some(passgui::update::install::LaunchedAppImage::demo());
+                s.update.appimage_reason = None;
                 s.update.status = passgui::update::worker::UpdateStatus::Available(
                     passgui::update::worker::AvailableUpdate {
                         tag: "v0.4.2".into(),
