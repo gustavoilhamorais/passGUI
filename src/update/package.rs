@@ -110,30 +110,10 @@ pub fn key_fingerprint(pubkey: &[u8; 32]) -> String {
     out
 }
 
-#[cfg(not(feature = "update-test"))]
 fn active_key_fingerprint() -> Option<String> {
-    // Wired to `trust::Trust::active()` in Task 4.
-    None
-}
-
-#[cfg(feature = "update-test")]
-fn active_key_fingerprint() -> Option<String> {
-    let hex = option_env!("PASSGUI_UPDATE_TEST_PUBKEY")?;
-    let bytes = decode_hex_32(hex)?;
-    Some(key_fingerprint(&bytes))
-}
-
-#[cfg(feature = "update-test")]
-fn decode_hex_32(hex: &str) -> Option<[u8; 32]> {
-    let hex = hex.trim();
-    if hex.len() != 64 {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, slot) in out.iter_mut().enumerate() {
-        *slot = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
-    }
-    Some(out)
+    crate::update::trust::Trust::active()
+        .ok()
+        .map(|t| t.fingerprint())
 }
 
 pub fn build_info() -> BuildInfo {
