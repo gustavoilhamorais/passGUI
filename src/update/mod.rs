@@ -2,5 +2,6 @@
 
 pub mod manifest;
 pub mod package;
+pub mod state;
 pub mod trust;
 pub mod version;
