@@ -23,7 +23,7 @@ const MODAL_MARGIN: f32 = 24.0;
 pub const KEYRING_PASSPHRASE_KEY: &str = "keyring-passphrase";
 
 /// A rejected passphrase in the keyring dialog shakes its field.
-static SHAKE: [Beat; 6] = [
+pub(super) static SHAKE: [Beat; 6] = [
     Beat::new(0.0),
     Beat::new(0.05)
         .translate(-8.0, 0.0)
@@ -50,6 +50,7 @@ pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32))
         ModalState::ImportPasskeys(preview) => import_passkeys_modal(preview, p),
         ModalState::ExportPasskeys { single } => export_passkeys_modal(s, single.as_deref(), p),
         ModalState::ConfirmFlatpakBrowser(status) => confirm_flatpak_browser_modal(status, p),
+        ModalState::Orkestia(dialog) => crate::ui::orkestia::dialog(s, dialog, p, window_w),
     };
 
     Some(
@@ -68,7 +69,7 @@ pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32))
 
 /// The shared modal frame: header (icon, title, subtitle, close), body, footer.
 #[allow(clippy::too_many_arguments)]
-fn shell(
+pub(super) fn shell(
     key: &'static str,
     glyph: &'static Icon,
     glyph_fg: Color,
@@ -97,7 +98,7 @@ fn shell(
 
 /// [`shell`] whose close button and Escape run `on_close`.
 #[allow(clippy::too_many_arguments)]
-fn shell_closing(
+pub(super) fn shell_closing(
     key: &'static str,
     (glyph, glyph_fg, glyph_bg): (&'static Icon, Color, Color),
     title: &str,
@@ -116,11 +117,12 @@ fn shell_closing(
             .truncate(),
     );
     if let Some(sub) = subtitle {
+        // Wraps: a secret's path, which names what the dialog acts on, can be long.
         titles = titles.child(
             text(sub.to_owned())
                 .font(font::CAPTION)
                 .color(p.text_muted)
-                .truncate(),
+                .wrap(),
         );
     }
     let mut header = row()
@@ -189,7 +191,7 @@ fn shell_closing(
         )
 }
 
-fn footer_buttons(items: Vec<El>) -> El {
+pub(super) fn footer_buttons(items: Vec<El>) -> El {
     let mut r = row().w_full().gap(8.0).center_y().justify_end();
     for i in items {
         r = r.child(i);
@@ -917,9 +919,15 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                 ),
         )
         .child(
-            kit::button("settings-switch-vault-btn", "Switch…", None, Tone::Secondary, p)
-                .label("Switch or set up a vault")
-                .on_press(|s: &mut AppState| s.open_onboarding(true)),
+            kit::button(
+                "settings-switch-vault-btn",
+                "Switch…",
+                None,
+                Tone::Secondary,
+                p,
+            )
+            .label("Switch or set up a vault")
+            .on_press(|s: &mut AppState| s.open_onboarding(true)),
         );
 
     let mut body = col().w_full().gap(16.0).child(vault);
@@ -1025,7 +1033,10 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
                     },
                 )),
         );
-    let body = body.child(browser_block(s, p)).child(passkeys_block(s, p));
+    let body = body
+        .child(crate::ui::orkestia::settings_block(s, p))
+        .child(browser_block(s, p))
+        .child(passkeys_block(s, p));
 
     shell(
         "settings-modal",

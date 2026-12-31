@@ -166,6 +166,12 @@ glyph!(
     "timer",
     r#"<circle cx="12" cy="13" r="7.5"/><path d="M12 9.25V13l2.5 1.75M9.5 2.75h5"/>"#
 );
+// The Orkestia Vault: a safe with its dial and hinges.
+glyph!(
+    VAULT,
+    "vault",
+    r#"<rect x="3.75" y="4.5" width="16.5" height="15" rx="2.5"/><circle cx="12.5" cy="12" r="3.25"/><path d="M12.5 8.75v1.1M12.5 14.15v1.1M9.25 12h1.1M14.65 12h1.1M3.75 8.5H2.75M3.75 15.5H2.75M7.5 20.5v1M17.5 20.5v1"/>"#
+);
 glyph!(
     SHIELD,
     "shield",

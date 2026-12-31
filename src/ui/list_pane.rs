@@ -39,12 +39,6 @@ pub fn list_pane(
         (n, false) => format!("{n} items"),
     };
 
-    let sort_label = match s.sort_mode {
-        SortMode::NameAsc => "A–Z",
-        SortMode::NameDesc => "Z–A",
-        SortMode::RecentlyModified => "Recent",
-    };
-
     let mut header = row()
         .key("list-header")
         .w_full()
@@ -53,15 +47,7 @@ pub fn list_pane(
         .center_y();
     // Without the docked sidebar, its folders and tools slide in from here.
     if layout != Layout::Wide {
-        header = header.child(
-            kit::icon_button(
-                "sidebar-toggle-btn",
-                &glyphs::SIDEBAR,
-                "Folders and tools",
-                p,
-            )
-            .on_press(|s: &mut AppState| s.sidebar_open = true),
-        );
+        header = header.child(sidebar_toggle(p));
     }
     let header = header
         .child(
@@ -72,29 +58,11 @@ pub fn list_pane(
                 .child(text(title).font(font::TITLE).color(p.text).truncate())
                 .child(text(subtitle).font(font::CAPTION).color(p.text_muted)),
         )
-        .child(
-            row()
-                .key("sort-btn")
-                .role("button")
-                .label(format!("Sort entries ({sort_label})"))
-                .help("Change sort order")
-                .h(28.0)
-                .pl(7.0)
-                .pr(9.0)
-                .gap(5.0)
-                .center()
-                .radius(RADIUS)
-                .hover_fill(p.ghost_hover)
-                .press_fill(p.ghost_press)
-                .cursor(Cursor::Pointer)
-                .on_press(|s: &mut AppState| {
-                    s.sort_mode = s.sort_mode.next();
-                    s.list_scroll_start = 0;
-                    s.rebuild_filter();
-                })
-                .child(icon(&glyphs::SORT, 15.0).color(p.text_muted))
-                .child(text(sort_label).font(font::LABEL).color(p.text_secondary)),
-        )
+        .child(sort_button(s.sort_mode, p).on_press(|s: &mut AppState| {
+            s.sort_mode = s.sort_mode.next();
+            s.list_scroll_start = 0;
+            s.rebuild_filter();
+        }))
         .child({
             let b = kit::icon_button(
                 "deep-search-btn",
@@ -117,7 +85,29 @@ pub fn list_pane(
             })
         });
 
-    let search = search_field(&s.search, p);
+    let search = search_field(
+        &s.search,
+        Search {
+            placeholder: "Search vault",
+            accessor: |s| &mut s.search,
+            submit: |s| {
+                s.deep_search_active = false;
+                s.rebuild_filter();
+                if let Some(&first_idx) = s.filtered_indices.first()
+                    && let Some(entry) = s.entries.get(first_idx)
+                {
+                    let path = entry.path.clone();
+                    s.select_entry(path);
+                }
+            },
+            clear: |s| {
+                s.search = TextEdit::new("");
+                s.list_scroll_start = 0;
+                s.rebuild_filter();
+            },
+        },
+        p,
+    );
 
     let mut items = col().key("entry-items").w_full().gap(2.0);
 
@@ -311,7 +301,50 @@ pub fn list_pane(
         )
 }
 
-fn search_field(edit: &TextEdit, p: Palette) -> El {
+/// What a list's search field does.
+pub(super) struct Search {
+    pub placeholder: &'static str,
+    pub accessor: fn(&mut AppState) -> &mut TextEdit,
+    pub submit: fn(&mut AppState),
+    pub clear: fn(&mut AppState),
+}
+
+pub(super) fn sidebar_toggle(p: Palette) -> El {
+    kit::icon_button(
+        "sidebar-toggle-btn",
+        &glyphs::SIDEBAR,
+        "Folders and tools",
+        p,
+    )
+    .on_press(|s: &mut AppState| s.sidebar_open = true)
+}
+
+/// The list's sort order; the caller says what a press does.
+pub(super) fn sort_button(mode: SortMode, p: Palette) -> El {
+    let label = match mode {
+        SortMode::NameAsc => "A–Z",
+        SortMode::NameDesc => "Z–A",
+        SortMode::RecentlyModified => "Recent",
+    };
+    row()
+        .key("sort-btn")
+        .role("button")
+        .label(format!("Sort entries ({label})"))
+        .help("Change sort order")
+        .h(28.0)
+        .pl(7.0)
+        .pr(9.0)
+        .gap(5.0)
+        .center()
+        .radius(RADIUS)
+        .hover_fill(p.ghost_hover)
+        .press_fill(p.ghost_press)
+        .cursor(Cursor::Pointer)
+        .child(icon(&glyphs::SORT, 15.0).color(p.text_muted))
+        .child(text(label).font(font::LABEL).color(p.text_secondary))
+}
+
+pub(super) fn search_field(edit: &TextEdit, search: Search, p: Palette) -> El {
     let empty = edit.text.is_empty();
     let mut bar = row()
         .key("search-bar")
@@ -331,41 +364,28 @@ fn search_field(edit: &TextEdit, p: Palette) -> El {
         .child(
             text_input(edit, font::BODY)
                 .key("search-input")
-                .label("Search vault")
-                .placeholder("Search vault", p.text_faint)
+                .label(search.placeholder)
+                .placeholder(search.placeholder, p.text_faint)
                 .color(p.text)
                 .caret_color(p.accent)
                 .selection_color(p.accent_soft)
                 .no_focus_ring()
                 .grow(1.0)
-                .on_edit(|s: &mut AppState| &mut s.search)
-                .on_submit(|s: &mut AppState, _tx| {
-                    s.deep_search_active = false;
-                    s.rebuild_filter();
-                    if let Some(&first_idx) = s.filtered_indices.first()
-                        && let Some(entry) = s.entries.get(first_idx)
-                    {
-                        let path = entry.path.clone();
-                        s.select_entry(path);
-                    }
-                }),
+                .on_edit(search.accessor)
+                .on_submit(move |s: &mut AppState, _tx| (search.submit)(s)),
         );
     bar = if empty {
         bar.child(kit::shortcut(&[kit::MOD, "K"], p))
     } else {
         bar.child(
             kit::icon_button_sized("search-clear-btn", &glyphs::CLOSE, "Clear search", 24.0, p)
-                .on_press(|s: &mut AppState| {
-                    s.search = TextEdit::new("");
-                    s.list_scroll_start = 0;
-                    s.rebuild_filter();
-                }),
+                .on_press(search.clear),
         )
     };
     bar
 }
 
-fn row_shell(key: String, selected: bool, p: Palette) -> El {
+pub(super) fn row_shell(key: String, selected: bool, p: Palette) -> El {
     let r = row()
         .key(key)
         .role("button")
@@ -421,7 +441,7 @@ fn deep_search_banner(s: &AppState, p: Palette) -> El {
         )
 }
 
-fn empty_list(glyph: &'static Icon, title: &str, hint: &str, p: Palette) -> El {
+pub(super) fn empty_list(glyph: &'static Icon, title: &str, hint: &str, p: Palette) -> El {
     col()
         .key("list-empty")
         .w_full()
@@ -448,7 +468,7 @@ fn empty_list(glyph: &'static Icon, title: &str, hint: &str, p: Palette) -> El {
         )
 }
 
-fn pager(
+pub(super) fn pager(
     key: &'static str,
     glyph: &'static Icon,
     label: &str,

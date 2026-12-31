@@ -9,7 +9,7 @@ use crate::ui::kit::{self, RADIUS_LG, Tone};
 use crate::ui::theme::{Palette, font};
 use rune::{Align, El, Icon, ScrollSpec, TextEdit, col, el, icon, row, text};
 
-const CONTENT_MAX_W: f32 = 720.0;
+pub(super) const CONTENT_MAX_W: f32 = 720.0;
 
 /// The open entry, or what stands in for it. In the narrow layout it replaces the list, so
 /// every state it shows has a way back.
@@ -65,19 +65,25 @@ pub fn detail_pane(s: &AppState, p: Palette, layout: Layout) -> El {
     render_entry_detail(path, entry, s, p, narrow)
 }
 
-/// Back to the list, closing the entry (narrow layout).
-fn back_button(p: Palette) -> El {
+/// Back to the list, closing the entry or the secret (narrow layout).
+pub(super) fn back_button(p: Palette) -> El {
     kit::icon_button(
         "detail-back-btn",
         &glyphs::CHEVRON_LEFT,
         "Back to the list",
         p,
     )
-    .on_press(|s: &mut AppState| s.close_entry())
+    .on_press(|s: &mut AppState| {
+        if s.is_orkestia() {
+            s.orkestia.close_secret();
+        } else {
+            s.close_entry();
+        }
+    })
 }
 
 /// A centred state with the back button over its top-left corner when `narrow`.
-fn with_back(narrow: bool, p: Palette, state: El) -> El {
+pub(super) fn with_back(narrow: bool, p: Palette, state: El) -> El {
     if narrow {
         state.child(back_button(p).absolute(12.0, 19.0))
     } else {
@@ -85,7 +91,7 @@ fn with_back(narrow: bool, p: Palette, state: El) -> El {
     }
 }
 
-fn centered_state(
+pub(super) fn centered_state(
     key: &'static str,
     glyph: &'static Icon,
     glyph_color: rune::Color,

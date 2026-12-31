@@ -7,6 +7,7 @@ pub mod list_pane;
 pub mod lock;
 pub mod modals;
 pub mod onboarding;
+pub mod orkestia;
 pub mod sidebar;
 pub mod splash;
 pub mod theme;
@@ -89,23 +90,39 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // While locked nothing of the vault is built, so nothing of it reaches the screen or the
     // accessibility tree. It comes back under the lock screen as that opens. The onboarding
     // covers the window the same way.
-    let locked = s.is_locked();
+    let locked = s.is_locked() && s.lock_covers();
     let onboarding = onboarding::onboarding_layer(s, p, (window_w, window_h));
     if !locked && onboarding.is_none() {
+        let orkestia = s.is_orkestia();
         let mut main_panes = row().key("main-panes").w_full().grow(1.0).min_h(0.0);
         if layout == Layout::Wide {
             main_panes = main_panes.child(sidebar::sidebar(s, p));
         }
         // The narrow layout shows the open entry in place of the list.
-        if layout != Layout::Narrow || s.selected_path.is_none() {
-            main_panes = main_panes.child(list_pane::list_pane(s, p, &live, layout, window_w));
+        let selected = if orkestia {
+            s.orkestia.selected.is_some()
+        } else {
+            s.selected_path.is_some()
+        };
+        if layout != Layout::Narrow || !selected {
+            main_panes = main_panes.child(if orkestia {
+                orkestia::list_pane(s, p, layout, window_w)
+            } else {
+                list_pane::list_pane(s, p, &live, layout, window_w)
+            });
         }
-        if layout != Layout::Narrow || s.selected_path.is_some() {
-            main_panes = main_panes.child(detail_pane::detail_pane(s, p, layout));
+        if layout != Layout::Narrow || selected {
+            main_panes = main_panes.child(if orkestia {
+                orkestia::detail_pane(s, p, layout)
+            } else {
+                detail_pane::detail_pane(s, p, layout)
+            });
         }
-        root = root
-            .child(main_panes)
-            .child(status_bar(s, shown, layout, p));
+        root = root.child(main_panes).child(if orkestia {
+            orkestia::status_bar(s, layout, p)
+        } else {
+            status_bar(s, shown, layout, p)
+        });
         if layout != Layout::Wide && s.sidebar_open {
             root = root.child(sidebar::sidebar_drawer(s, p));
         }
@@ -122,7 +139,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         }
     }
     let mut splash = splash::splash_layer(s, p);
-    let lock_layer = lock::lock_layer(s, p);
+    let lock_layer = if s.lock_covers() {
+        lock::lock_layer(s, p)
+    } else {
+        None
+    };
     if let Some(mut ob) = onboarding {
         // Like the lock screen, the onboarding makes everything outside it inert: a launch
         // splash goes inside it to stay skippable (unless the lock screen is over both).
@@ -218,6 +239,12 @@ fn status_bar(s: &AppState, shown: usize, layout: Layout, p: Palette) -> El {
             .truncate(),
     );
 
+    let right = clipboard_status(s, p);
+    status_frame(left, right, p)
+}
+
+/// The status bar's clipboard countdown, or that nothing secret is on it.
+fn clipboard_status(s: &AppState, p: Palette) -> El {
     let mut right = row().gap(8.0).center_y();
     if let Some(rem) = s.clipboard_remaining_secs() {
         right = right.child(
@@ -265,7 +292,10 @@ fn status_bar(s: &AppState, shown: usize, layout: Layout, p: Palette) -> El {
                     .color(p.text_faint),
             );
     }
+    right
+}
 
+fn status_frame(left: El, right: El, p: Palette) -> El {
     row()
         .key("status-bar")
         .w_full()
@@ -293,7 +323,7 @@ pub fn poll(s: &mut AppState, t: f64, tx: &mut Tx) -> bool {
 
 pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.touch();
-    if s.lock.is_some() {
+    if s.lock_covers() {
         // Only leaving works on the lock screen; everything else needs the vault.
         return match ev.key {
             Key::Command('w') | Key::Command('q') => close_or_quit(s, ev, tx),
@@ -321,8 +351,12 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Command('n') => {
-            let modal = EditorModal::new_entry(s.selected_folder.as_deref());
-            s.modal = Some(ModalState::Editor(Box::new(modal)));
+            if s.is_orkestia() {
+                s.orkestia_new_secret();
+            } else {
+                let modal = EditorModal::new_entry(s.selected_folder.as_deref());
+                s.modal = Some(ModalState::Editor(Box::new(modal)));
+            }
             true
         }
         Key::Command('g') => {
@@ -338,8 +372,13 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Command('r') => {
-            s.request(WorkerRequest::RefreshVault);
-            s.set_toast("Vault refreshed", false);
+            if s.is_orkestia() {
+                s.orkestia_refresh();
+                s.set_toast("Refreshing the Orkestia Vault", false);
+            } else {
+                s.request(WorkerRequest::RefreshVault);
+                s.set_toast("Vault refreshed", false);
+            }
             true
         }
         Key::Command(',') => {

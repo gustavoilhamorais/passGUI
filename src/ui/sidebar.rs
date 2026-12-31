@@ -10,35 +10,9 @@ use rune::{Color, Cursor, Edge, El, Icon, ScrollSpec, Transition, col, el, icon,
 pub const SIDEBAR_W: f32 = 236.0;
 
 pub fn sidebar(s: &AppState, p: Palette) -> El {
-    let brand = row()
-        .key("sidebar-brand")
-        .w_full()
-        .h(52.0)
-        .px(8.0)
-        .gap(10.0)
-        .center_y()
-        .child(
-            el().key("brand-logo")
-                .size(30.0, 30.0)
-                .radius(8.0)
-                .shadow(2.0, 6.0, p.shadow.alpha(0.35))
-                .pixels(brand_mark_pixels()),
-        )
-        .child(
-            col()
-                .gap(1.0)
-                .child(
-                    row()
-                        .child(text("pass").font(font::WORDMARK).color(p.text))
-                        .child(text("GUI").font(font::WORDMARK).color(p.accent_fg)),
-                )
-                .child(
-                    text("Unix password store")
-                        .font(font::CAPTION)
-                        .color(p.text_muted),
-                ),
-        );
-
+    if s.is_orkestia() {
+        return crate::ui::orkestia::sidebar(s, p);
+    }
     let new_btn = kit::button(
         "new-entry-btn",
         "New item",
@@ -135,6 +109,53 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         .child(section_header("Tools", p))
         .child(generator);
 
+    let mut root = frame(s, new_btn, scroll_body, p);
+
+    if s.git_status.is_repo {
+        root = root.child(git_card(s, p));
+    }
+    if s.unlock.mode == UnlockMode::Keyring {
+        root = root.child(keyring_warning(p));
+    }
+    root.child(footer(p))
+}
+
+/// What both screens' sidebars share: the brand, the vault selector, the primary button and the
+/// scrolling navigation.
+pub(super) fn frame(s: &AppState, primary: El, navigation: El, p: Palette) -> El {
+    let brand = row()
+        .key("sidebar-brand")
+        .w_full()
+        .h(52.0)
+        .px(8.0)
+        .gap(10.0)
+        .center_y()
+        .child(
+            el().key("brand-logo")
+                .size(30.0, 30.0)
+                .radius(8.0)
+                .shadow(2.0, 6.0, p.shadow.alpha(0.35))
+                .pixels(brand_mark_pixels()),
+        )
+        .child(
+            col()
+                .gap(1.0)
+                .child(
+                    row()
+                        .child(text("pass").font(font::WORDMARK).color(p.text))
+                        .child(text("GUI").font(font::WORDMARK).color(p.accent_fg)),
+                )
+                .child(
+                    text(if s.is_orkestia() {
+                        "Orkestia Vault"
+                    } else {
+                        "Unix password store"
+                    })
+                    .key("sidebar-vault-kind")
+                    .font(font::CAPTION)
+                    .color(p.text_muted),
+                ),
+        );
     let mut root = col()
         .key("sidebar")
         .w(SIDEBAR_W)
@@ -145,25 +166,70 @@ pub fn sidebar(s: &AppState, p: Palette) -> El {
         .gap(10.0)
         .fill(p.sidebar)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_subtle)
-        .child(brand)
-        .child(new_btn)
-        .child(
-            col()
-                .key("folder-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(scroll_body),
-        );
+        .child(brand);
+    if let Some(selector) = vault_selector(s, p) {
+        root = root.child(selector);
+    }
+    root.child(primary).child(
+        col()
+            .key("folder-scroll")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(navigation),
+    )
+}
 
-    if s.git_status.is_repo {
-        root = root.child(git_card(s, p));
-    }
-    if s.unlock.mode == UnlockMode::Keyring {
-        root = root.child(keyring_warning(p));
-    }
-    root.child(footer(p))
+/// The pass store or the Orkestia Vault, once one is connected.
+fn vault_selector(s: &AppState, p: Palette) -> Option<El> {
+    s.config.orkestia.as_ref()?;
+    let orkestia = if s.config.orkestia_name.is_empty() {
+        "Orkestia Vault".to_owned()
+    } else {
+        format!("{} · Orkestia", s.config.orkestia_name)
+    };
+    let on_orkestia = s.is_orkestia();
+    Some(
+        col()
+            .key("vault-selector")
+            .w_full()
+            .padding(3.0)
+            .gap(2.0)
+            .radius(RADIUS_LG)
+            .fill(p.input_bg)
+            .border(1.0, p.border_subtle)
+            .child(
+                nav_row(
+                    "vault-pass",
+                    &glyphs::KEY,
+                    "Password store",
+                    None,
+                    !on_orkestia,
+                    0.0,
+                    p,
+                )
+                .on_press(|s: &mut AppState| {
+                    s.sidebar_open = false;
+                    s.show_pass();
+                }),
+            )
+            .child(
+                nav_row(
+                    "vault-orkestia",
+                    &glyphs::VAULT,
+                    &orkestia,
+                    None,
+                    on_orkestia,
+                    0.0,
+                    p,
+                )
+                .on_press(|s: &mut AppState| {
+                    s.sidebar_open = false;
+                    s.show_orkestia();
+                }),
+            ),
+    )
 }
 
 /// The sidebar slid in over the panes, for windows too narrow to keep it docked. A press
@@ -241,7 +307,7 @@ fn keyring_warning(p: Palette) -> El {
         )
 }
 
-fn section_header(label: &str, p: Palette) -> El {
+pub(super) fn section_header(label: &str, p: Palette) -> El {
     row()
         .w_full()
         .px(10.0)
@@ -250,7 +316,7 @@ fn section_header(label: &str, p: Palette) -> El {
         .child(kit::overline(label, p))
 }
 
-fn nav_row(
+pub(super) fn nav_row(
     key: impl Into<String>,
     glyph: &'static Icon,
     label: &str,
