@@ -38,6 +38,10 @@ path = "src/native_host/main.rs"
 name = "update_fetch"
 required-features = ["update-test"]
 
+[[test]]
+name = "update_e2e"
+required-features = ["update-test"]
+
 [dependencies]
 passgui-ipc = { path = "crates/passgui-ipc" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "9c9dfaf88d2357f3486777fd1a0b7511bad79c9a", default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "native-file-dialog", "png", "svg", "wayland-csd-title", "x11"] }

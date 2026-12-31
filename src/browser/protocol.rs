@@ -81,6 +81,11 @@ pub enum Request {
     Cancel {
         target: u64,
     },
+    /// Drives the updater in end-to-end tests (`--features update-test` only).
+    #[cfg(feature = "update-test")]
+    UpdateTest {
+        action: String,
+    },
 }
 
 #[derive(Debug, Default, Deserialize)]

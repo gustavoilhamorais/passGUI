@@ -119,3 +119,29 @@ fn daily_check_with_listener_makes_no_loopback_connection() {
         "default build must never connect to loopback test listener"
     );
 }
+
+#[cfg(not(feature = "update-test"))]
+#[test]
+fn update_test_ipc_request_returns_bad_request_in_default_build() {
+    use passgui::browser::ipc;
+    use serde_json::json;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let run = dir.path().join("run");
+    let sock = run.join("passgui.sock");
+    let listener = ipc::listen(&sock).unwrap();
+    ipc::serve(listener, |env, out| {
+        passgui::browser::protocol::Reply::new(env.id, out).ok(json!({}));
+    });
+
+    let reply = ipc::request(
+        &sock,
+        &json!({ "id": 99, "type": "update_test", "action": "state" }),
+        Duration::from_secs(5),
+    )
+    .expect("IPC response");
+    assert_eq!(reply["id"], 99);
+    assert_eq!(reply["ok"], false);
+    assert_eq!(reply["error"], "bad_request");
+}

@@ -19,6 +19,7 @@ for arg in "$@"; do
 done
 
 CACHE_DIR="${APPIMAGE_TOOLS_CACHE:-$ROOT_DIR/target/appimage-tools}"
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT_DIR/target}"
 TOOLS_SHA256="$ROOT_DIR/packaging/appimage-tools.sha256"
 
 if [ "$UPDATE_TEST" = "1" ]; then
@@ -117,9 +118,9 @@ mkdir -p \
   "$APPDIR/usr/share/icons/hicolor" \
   "$OUT_DIR"
 
-install -m 0755 "$ROOT_DIR/target/release/passgui" "$APPDIR/usr/bin/passgui"
+install -m 0755 "$TARGET_DIR/release/passgui" "$APPDIR/usr/bin/passgui"
 # Copied out of the AppImage when browser integration is installed (README, "Browser extension").
-install -m 0755 "$ROOT_DIR/target/release/passgui-native-host" "$APPDIR/usr/bin/passgui-native-host"
+install -m 0755 "$TARGET_DIR/release/passgui-native-host" "$APPDIR/usr/bin/passgui-native-host"
 "$ROOT_DIR/packaging/build-relay.sh" "$APPDIR/usr/bin/passgui-native-relay"
 install -m 0644 "$ROOT_DIR/packaging/passgui.desktop" "$APPDIR/passgui.desktop"
 install -m 0644 "$ROOT_DIR/packaging/passgui.desktop" "$APPDIR/usr/share/applications/passgui.desktop"
@@ -127,7 +128,7 @@ install -m 0644 "$ROOT_DIR/packaging/passgui.metainfo.xml" "$APPDIR/usr/share/me
 install -m 0644 "$ROOT_DIR/assets/icons/passgui.svg" "$APPDIR/passgui.svg"
 install -m 0644 "$ROOT_DIR/assets/icons/passgui.svg" "$APPDIR/.DirIcon"
 
-"$ROOT_DIR/target/release/passgui" --export-icons "$APPDIR/usr/share/icons/hicolor"
+"$TARGET_DIR/release/passgui" --export-icons "$APPDIR/usr/share/icons/hicolor"
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env sh

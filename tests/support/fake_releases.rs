@@ -55,7 +55,11 @@ pub struct FakeReleases {
 
 impl FakeReleases {
     pub fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind 127.0.0.1");
+        Self::start_on("127.0.0.1:0")
+    }
+
+    pub fn start_on(addr_spec: &str) -> Self {
+        let listener = TcpListener::bind(addr_spec).expect("bind loopback");
         let addr = listener.local_addr().unwrap();
         let base_url = format!("http://{addr}/");
         let state = Arc::new(Mutex::new(ServerState::default()));
@@ -67,6 +71,10 @@ impl FakeReleases {
             }
         });
         Self { base_url, state }
+    }
+
+    pub fn clear_routes(&self) {
+        self.state.lock().unwrap().routes.clear();
     }
 
     pub fn set_route(&self, path: impl Into<String>, action: RouteAction) {

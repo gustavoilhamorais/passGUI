@@ -653,8 +653,8 @@ fn main() {
                 let ipc_handle = handle.clone();
                 passgui::browser::ipc::serve(listener, move |envelope, out| {
                     let opener = ipc_handle.clone();
-                    ipc_handle.update(move |s, _| {
-                        s.handle_browser_request(envelope, out);
+                    ipc_handle.update(move |s, tx| {
+                        s.handle_browser_request_with_tx(envelope, out, Some(tx));
                         if std::mem::take(&mut s.wants_window) {
                             opener.open();
                         }

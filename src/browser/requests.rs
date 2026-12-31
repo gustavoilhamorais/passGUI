@@ -138,6 +138,18 @@ impl PasskeyPrompt {
 impl AppState {
     /// Answers or starts work on one request from the browser extension.
     pub fn handle_browser_request(&mut self, envelope: Envelope, out: Outbox) {
+        self.handle_browser_request_with_tx(envelope, out, None);
+    }
+
+    /// Like [`Self::handle_browser_request`], with access to the event-loop `Tx` (used by
+    /// `update_test` in test builds so `install` / `quit` can call `tx.quit()`).
+    pub fn handle_browser_request_with_tx(
+        &mut self,
+        envelope: Envelope,
+        out: Outbox,
+        tx: Option<&mut rune::Tx>,
+    ) {
+        let _ = &tx;
         let reply = Reply::new(envelope.id, out);
         match envelope.request {
             Request::Hello { version, browser } => {
@@ -164,6 +176,10 @@ impl AppState {
                 }
                 reply.ok(json!({}));
             }
+            #[cfg(feature = "update-test")]
+            Request::UpdateTest { action } => {
+                self.handle_update_test_ipc(&action, reply, tx);
+            }
             _ if self.update.is_locked_for_install() => reply.err(
                 code::BUSY,
                 "passGUI is locking the vault to install an update.",
@@ -174,6 +190,115 @@ impl AppState {
                 self.handle_vault_request(request, reply);
             }
         }
+    }
+
+    #[cfg(feature = "update-test")]
+    fn handle_update_test_ipc(
+        &mut self,
+        action: &str,
+        reply: Reply,
+        tx: Option<&mut rune::Tx>,
+    ) {
+        match action {
+            "check" => {
+                self.check_for_updates();
+                reply.ok(self.update_test_state_json());
+            }
+            "download" => {
+                self.download_appimage_update();
+                reply.ok(self.update_test_state_json());
+            }
+            "install" => {
+                self.install_appimage_update(tx);
+                reply.ok(self.update_test_state_json());
+            }
+            "cancel" => {
+                self.cancel_update_before_lock();
+                reply.ok(self.update_test_state_json());
+            }
+            "quit" => {
+                let state = self.update_test_state_json();
+                reply.ok(state);
+                if let Some(tx) = tx {
+                    tx.quit();
+                }
+            }
+            "state" => {
+                reply.ok(self.update_test_state_json());
+            }
+            other => reply.err(code::BAD_REQUEST, format!("unknown update_test action: {other}")),
+        }
+    }
+
+    #[cfg(feature = "update-test")]
+    fn update_test_state_json(&self) -> serde_json::Value {
+        use crate::update::worker::UpdateStatus;
+        let (state_name, available_version, downloaded, total, reason, staged_path) =
+            match &self.update.status {
+                UpdateStatus::Unavailable(r) => ("unavailable", None, None, None, Some(r.to_string()), None),
+                UpdateStatus::Idle => ("idle", None, None, None, None, None),
+                UpdateStatus::Checking => ("checking", None, None, None, None, None),
+                UpdateStatus::UpToDate { .. } => ("up_to_date", None, None, None, None, None),
+                UpdateStatus::Available(u) => {
+                    ("available", Some(u.manifest.version.to_string()), None, None, None, None)
+                }
+                UpdateStatus::Downloading {
+                    update,
+                    downloaded,
+                    total,
+                    ..
+                } => (
+                    "downloading",
+                    Some(update.manifest.version.to_string()),
+                    Some(*downloaded),
+                    Some(*total),
+                    None,
+                    None,
+                ),
+                UpdateStatus::Ready {
+                    update,
+                    staged_path,
+                } => (
+                    "ready",
+                    Some(update.manifest.version.to_string()),
+                    None,
+                    None,
+                    None,
+                    Some(staged_path.display().to_string()),
+                ),
+                UpdateStatus::Installing {
+                    update,
+                    staged_path,
+                    ..
+                } => (
+                    "installing",
+                    Some(update.manifest.version.to_string()),
+                    None,
+                    None,
+                    None,
+                    Some(staged_path.display().to_string()),
+                ),
+                UpdateStatus::Failed { reason, available } => (
+                    "failed",
+                    available.as_ref().map(|u| u.manifest.version.to_string()),
+                    None,
+                    None,
+                    Some(reason.clone()),
+                    None,
+                ),
+            };
+        json!({
+            "state": state_name,
+            "installed": self.update.installed.to_string(),
+            "available_version": available_version,
+            "downloaded": downloaded,
+            "total": total,
+            "reason": reason,
+            "staged_path": staged_path,
+            "floor": self.update.persisted.floor(&self.update.target).map(|v| v.to_string()),
+            "launch_confirmed": self.update.launch_confirmed,
+            "marker": crate::update::package::TEST_MARKER,
+        })
     }
 
     /// The requests that read the store's entries.
@@ -195,6 +320,8 @@ impl AppState {
             Request::Hello { .. } | Request::Status | Request::Show | Request::Cancel { .. } => {
                 reply.err(code::BAD_REQUEST, "Not a store request.")
             }
+            #[cfg(feature = "update-test")]
+            Request::UpdateTest { .. } => reply.err(code::BAD_REQUEST, "Not a store request."),
         }
     }
 
