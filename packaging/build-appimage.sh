@@ -10,7 +10,7 @@ OUT_APPIMAGE="$DIST_DIR/passGUI-${VERSION}-x86_64.AppImage"
 
 echo "==> Building release binary (version $VERSION)..."
 cd "$ROOT_DIR"
-cargo build --release
+cargo build --locked --release
 
 rm -rf "$APPDIR"
 mkdir -p \

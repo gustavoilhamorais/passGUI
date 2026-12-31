@@ -33,7 +33,7 @@ if [[ "${UNIVERSAL:-0}" == "1" ]]; then
   for t in "${TARGETS[@]}"; do
     rustup target add "$t" >/dev/null
     echo "==> Building release binary for $t (version $VERSION)..."
-    cargo build --release --target "$t"
+    cargo build --locked --release --target "$t"
   done
   BIN_DIR="$ROOT_DIR/target/universal"
   mkdir -p "$BIN_DIR"
@@ -45,7 +45,7 @@ if [[ "${UNIVERSAL:-0}" == "1" ]]; then
 else
   ARCH="$(uname -m)"
   echo "==> Building release binary ($ARCH, version $VERSION)..."
-  cargo build --release
+  cargo build --locked --release
   BIN_DIR="$ROOT_DIR/target/release"
 fi
 BIN="$BIN_DIR/passgui"

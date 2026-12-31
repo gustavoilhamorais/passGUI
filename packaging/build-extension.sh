@@ -15,7 +15,7 @@ PASSGUI="${PASSGUI:-$ROOT_DIR/target/release/passgui}"
 
 if [ ! -x "$PASSGUI" ]; then
   echo "==> Building passgui to render the icons..."
-  (cd "$ROOT_DIR" && cargo build --release --bin passgui)
+  (cd "$ROOT_DIR" && cargo build --locked --release --bin passgui)
 fi
 
 ICONS="$(mktemp -d)"

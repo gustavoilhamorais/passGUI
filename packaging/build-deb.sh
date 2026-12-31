@@ -10,7 +10,7 @@ DIST_DIR="$ROOT_DIR/dist"
 
 echo "==> Building release binary (version $VERSION, arch $ARCH)..."
 cd "$ROOT_DIR"
-cargo build --release
+cargo build --locked --release
 
 rm -rf "$STAGE_DIR"
 mkdir -p \

@@ -10,7 +10,7 @@ fi
 
 echo "==> Building static musl passgui-native-relay ($MUSL_TARGET)..." >&2
 cd "$ROOT_DIR"
-cargo build --release -p passgui-native-relay --target "$MUSL_TARGET" >&2
+cargo build --locked --release -p passgui-native-relay --target "$MUSL_TARGET" >&2
 
 BIN="$ROOT_DIR/target/$MUSL_TARGET/release/passgui-native-relay"
 if [ "${1:-}" != "" ]; then
