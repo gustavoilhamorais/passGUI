@@ -1,16 +1,17 @@
 //! A small MCP client for the Orkestia Vault: JSON-RPC over HTTPS to the Orkestia MCP server,
 //! answered as JSON or as a server-sent event stream. The vault is a set of workflows
-//! (`vault.secret.list`, `.metadata.get`, `.read`, `.write`, `.metadata.delete`) started with the
-//! `start_workflow` tool.
+//! (`vault.secret.list`, `.metadata.get`, `.write`, `.metadata.delete`, `.rules.set`,
+//! `.usage.set` and `vault.audit.list`) started with the `start_workflow` tool. None of them
+//! returns a value: passGUI writes values and never reads one back.
 //!
 //! The API key goes only in the `Authorization` header of requests to the configured server, over
 //! TLS (rustls with the Mozilla roots, preferring the post-quantum hybrid X25519MLKEM768 key
 //! exchange; plain HTTP is allowed only to this computer, for tests).
 //! Redirects aren't followed, so the key never travels anywhere else. Nothing here logs, and errors
 //! are fixed sentences or the vault's own error codes, never server text that could echo a request.
-//! Every answer is parsed into JSON whose strings are zeroed on drop ([`Answer`]): one of them may
-//! be a secret value.
+//! Every answer is parsed into JSON whose strings are zeroed on drop ([`Answer`]).
 
+use super::workflows::SavedWorkflow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::fmt;
@@ -25,9 +26,14 @@ pub const MAX_LIST: usize = 500;
 /// How long one call may take, end to end.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// The largest answer read (a value is at most 256 KiB).
+/// The largest answer read.
 const MAX_BODY: u64 = 4 * 1024 * 1024;
 const PROTOCOL_VERSION: &str = "2025-03-26";
+/// How many audit events of a secret are shown.
+pub const ACTIVITY_LIMIT: usize = 20;
+/// Saved workflows are read this many at a time, and at most this many times over.
+const WORKFLOW_PAGE: usize = 200;
+const WORKFLOW_PAGES: usize = 5;
 
 /// Where the vault is. The API key isn't here: it lives in the keyring ([`super::keyring`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,8 +172,10 @@ pub enum VaultError {
     /// Check-and-set: the secret changed since it was opened (or exists, for a new one).
     Conflict,
     AccessDenied,
-    /// The vault doesn't release values to apps (`vault.secret.read` isn't exposed).
-    Sealed,
+    /// The access rules or destinations changed since the change to them was reviewed.
+    AccessChanged,
+    /// The vault's own reason for refusing access rules or destinations (they hold no value).
+    Invalid(String),
     /// Another refusal, by its code (only `A-Z`, `0-9`, `_`, or a single word).
     Refused(String),
 }
@@ -191,10 +199,10 @@ impl fmt::Display for VaultError {
                 "The secret changed in the vault since it was opened (or already exists).",
             ),
             Self::AccessDenied => f.write_str("This API key may not do that in the vault."),
-            Self::Sealed => f.write_str(
-                "The Orkestia Vault keeps this value sealed: workflows use it by reference, and \
-                 apps can't read it back.",
+            Self::AccessChanged => f.write_str(
+                "Access to this secret changed in the vault. Check it and review your change again.",
             ),
+            Self::Invalid(why) => write!(f, "The Orkestia Vault refused it: {why}"),
             Self::Refused(code) => write!(f, "The Orkestia Vault refused the request ({code})."),
         }
     }
@@ -318,10 +326,11 @@ pub struct SecretDetail {
     pub versions: Vec<VersionInfo>,
     pub created_by: String,
     pub updated_by: String,
-    /// How many access rules the secret has.
-    pub rules: usize,
-    /// Where `vault.http.request` may send it.
-    pub allowed_hosts: Vec<String>,
+    /// The access rules, as the vault stored them ([`super::access::Rule`] reads one). None:
+    /// nobody may use the value.
+    pub rules: Vec<Value>,
+    /// The binding `vault.http.request` follows, as stored ([`super::access::Usage`]).
+    pub usage: Option<Value>,
 }
 
 impl SecretDetail {
@@ -336,6 +345,35 @@ impl SecretDetail {
     pub fn live_versions(&self) -> usize {
         self.versions.iter().filter(|v| v.state == "active").count()
     }
+
+    pub fn parsed_rules(&self) -> Vec<super::access::Rule> {
+        self.rules.iter().map(super::access::Rule::parse).collect()
+    }
+
+    pub fn binding(&self) -> Option<super::access::Usage> {
+        self.usage.as_ref().map(super::access::Usage::parse)
+    }
+
+    /// The current version, if the history lists it.
+    pub fn current(&self) -> Option<&VersionInfo> {
+        self.versions.iter().find(|v| v.version == self.version)
+    }
+}
+
+/// One line of the vault's audit log (`vault.audit.list`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuditEvent {
+    pub at: String,
+    /// `secret.use`, `secret.write`, `secret.rules.set`, …
+    pub operation: String,
+    /// `allowed`, `denied` or `error`.
+    pub outcome: String,
+    pub principal_kind: String,
+    pub principal_ref: String,
+    /// The vault's own explanation (`rule: no_rules`).
+    pub reason: String,
+    pub workflow_type: String,
+    pub version: Option<u64>,
 }
 
 /// A new version (or a new secret) for `vault.secret.write`.
@@ -565,33 +603,13 @@ impl Client {
             versions,
             created_by: string(s, "created_by"),
             updated_by: string(s, "updated_by"),
-            rules: s.get("rules").and_then(Value::as_array).map_or(0, Vec::len),
-            allowed_hosts: s
-                .pointer("/usage/allowed_hosts")
+            rules: s
+                .get("rules")
                 .and_then(Value::as_array)
-                .map(|hs| {
-                    hs.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
+                .cloned()
                 .unwrap_or_default(),
+            usage: s.get("usage").filter(|u| !u.is_null()).cloned(),
         })
-    }
-
-    /// The current value (`vault.secret.read`), where the vault releases it to this key; the
-    /// vault audits every read. [`VaultError::Sealed`] where it doesn't.
-    pub fn reveal(&mut self, path: &str) -> Result<SecretValue, VaultError> {
-        let mut state = match self.workflow("vault.secret.read", path_data(path)?) {
-            Err(VaultError::Refused(code)) if code == "WORKFLOW_NOT_FEATURED" => {
-                return Err(VaultError::Sealed);
-            }
-            other => other?,
-        };
-        match state.0.get_mut("token").map(Value::take) {
-            Some(Value::String(value)) => Ok(SecretValue(Zeroizing::new(value))),
-            _ => Err(VaultError::Protocol),
-        }
     }
 
     /// Stores a new version (`vault.secret.write`); returns its number.
@@ -599,18 +617,16 @@ impl Client {
         let mut data = path_data(&w.path)?;
         data.insert("value".into(), w.value.as_str().into());
         data.insert("cas".into(), w.cas.into());
-        if !w.description.trim().is_empty() {
-            data.insert("description".into(), w.description.trim().into());
-        }
+        // Both are always sent: left out, the vault keeps the old ones, so they couldn't be
+        // cleared.
+        data.insert("description".into(), w.description.trim().into());
         let labels: Map<String, Value> = w
             .labels
             .iter()
             .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
             .map(|(k, v)| (k.trim().to_owned(), Value::from(v.trim())))
             .collect();
-        if !labels.is_empty() {
-            data.insert("custom_metadata".into(), Value::Object(labels));
-        }
+        data.insert("custom_metadata".into(), Value::Object(labels));
         let state = self.workflow("vault.secret.write", data)?;
         Ok(uint(&state.0, "version"))
     }
@@ -622,16 +638,119 @@ impl Client {
         Ok(uint(&state.0, "versions_removed"))
     }
 
+    /// Replaces the secret's access rules (`vault.secret.rules.set`); none means nobody may
+    /// use the value.
+    pub fn set_rules(&mut self, path: &str, rules: &[Value]) -> Result<(), VaultError> {
+        let mut data = path_data(path)?;
+        data.insert("rules".into(), Value::Array(rules.to_vec()));
+        self.workflow_explained("vault.secret.rules.set", data)
+    }
+
+    /// Replaces where `vault.http.request` may send the secret (`vault.secret.usage.set`);
+    /// `Value::Null` removes the binding.
+    pub fn set_usage(&mut self, path: &str, usage: &Value) -> Result<(), VaultError> {
+        let mut data = path_data(path)?;
+        data.insert("usage".into(), usage.clone());
+        self.workflow_explained("vault.secret.usage.set", data)
+    }
+
+    /// The latest audit events of a path, newest first (`vault.audit.list`).
+    pub fn activity(&mut self, path: &str) -> Result<Vec<AuditEvent>, VaultError> {
+        let mut data = path_data(path)?;
+        data.insert("limit".into(), ACTIVITY_LIMIT.into());
+        // The audit log takes no mount: events of the others are left out here.
+        let state = self.run("vault.audit.list", data, false, false)?;
+        let events = state
+            .0
+            .get("events")
+            .and_then(Value::as_array)
+            .ok_or(VaultError::Protocol)?;
+        Ok(events
+            .iter()
+            .filter(|e| {
+                let mount = string(e, "mount");
+                mount.is_empty() || mount == self.conn.mount
+            })
+            .map(|e| AuditEvent {
+                at: string(e, "at"),
+                operation: string(e, "operation"),
+                outcome: string(e, "outcome"),
+                principal_kind: string(e, "principal_kind"),
+                principal_ref: string(e, "principal_ref"),
+                reason: string(e, "reason"),
+                workflow_type: string(e, "workflow_type"),
+                version: e.get("version").and_then(Value::as_u64),
+            })
+            .collect())
+    }
+
+    /// The organization's active saved workflows, by name (`data.composition.list`).
+    pub fn saved_workflows(&mut self) -> Result<Vec<SavedWorkflow>, VaultError> {
+        let mut out = Vec::new();
+        let mut cursor = None;
+        for _ in 0..WORKFLOW_PAGES {
+            let mut data = Map::new();
+            data.insert("heads_only".into(), true.into());
+            data.insert("statuses".into(), json!(["active"]));
+            data.insert("include_step_types".into(), true.into());
+            data.insert("include_validation".into(), false.into());
+            data.insert("limit".into(), WORKFLOW_PAGE.into());
+            if let Some(cursor) = cursor.take() {
+                data.insert("cursor".into(), cursor);
+            }
+            let mut state = self.run("data.composition.list", data, false, false)?;
+            let rows = state
+                .0
+                .get("compositions")
+                .and_then(Value::as_array)
+                .ok_or(VaultError::Protocol)?;
+            out.extend(rows.iter().filter_map(saved_workflow));
+            let more = state.0.get("has_more") == Some(&Value::Bool(true));
+            cursor = state
+                .0
+                .get_mut("next_cursor")
+                .map(Value::take)
+                .filter(Value::is_string);
+            if !more || cursor.is_none() {
+                break;
+            }
+        }
+        out.sort_by_cached_key(|w| w.name.to_lowercase());
+        Ok(out)
+    }
+
     /// Starts `kind` with `data` (plus the organization and mount) and waits for it to finish;
     /// returns its `state_data`.
-    fn workflow(&mut self, kind: &str, mut data: Map<String, Value>) -> Result<Answer, VaultError> {
+    fn workflow(&mut self, kind: &str, data: Map<String, Value>) -> Result<Answer, VaultError> {
+        self.run(kind, data, true, false)
+    }
+
+    /// [`Self::workflow`] for access changes, which hold no value: a validation failure comes
+    /// back with the vault's reason.
+    fn workflow_explained(
+        &mut self,
+        kind: &str,
+        data: Map<String, Value>,
+    ) -> Result<(), VaultError> {
+        self.run(kind, data, true, true).map(drop)
+    }
+
+    fn run(
+        &mut self,
+        kind: &str,
+        mut data: Map<String, Value>,
+        mount: bool,
+        explain: bool,
+    ) -> Result<Answer, VaultError> {
         if !self.conn.organization.is_empty() {
             data.insert(
                 "organization_uuid".into(),
                 self.conn.organization.clone().into(),
             );
         }
-        data.insert("mount".into(), self.conn.mount.clone().into());
+        if mount {
+            data.insert("mount".into(), self.conn.mount.clone().into());
+        }
         let mut run = self.call_tool(
             "start_workflow",
             json!({
@@ -656,7 +775,11 @@ impl Client {
         }
         let status = |k: &str| run.0.get(k).and_then(Value::as_str).unwrap_or("");
         if status("state_name") == "failed" || status("terminal_status") == "failed" {
-            return Err(failure(run.0.get("state_data")));
+            let state = run.0.get("state_data");
+            return Err(match explain.then(|| validation_reason(state)).flatten() {
+                Some(why) => VaultError::Invalid(why),
+                None => failure(state),
+            });
         }
         if run.0.get("state_data").is_none() {
             return Err(VaultError::Protocol);
@@ -771,6 +894,36 @@ fn string(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
+/// A row of `data.composition.list`: its recipe's title, when it has one, names it.
+fn saved_workflow(row: &Value) -> Option<SavedWorkflow> {
+    let orn = string(row, "orn");
+    let title = row
+        .pointer("/metadata/recipe/title")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let name = if title.is_empty() {
+        string(row, "name")
+    } else {
+        title.to_owned()
+    };
+    (!orn.is_empty() && !name.is_empty()).then(|| SavedWorkflow {
+        orn,
+        name,
+        about: string(row, "description"),
+        step_types: row
+            .get("step_types")
+            .and_then(Value::as_array)
+            .map(|steps| {
+                steps
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    })
+}
+
 fn uint(v: &Value, key: &str) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
@@ -806,6 +959,17 @@ fn failure(state: Option<&Value>) -> VaultError {
         }
         _ => VaultError::Refused(code_or(field("failure_type"), "FAILED")),
     }
+}
+
+/// What a `ValidationError` run says was wrong, shortened.
+fn validation_reason(state: Option<&Value>) -> Option<String> {
+    let field = |k: &str| state?.get(k)?.as_str();
+    if field("failure_type")? != "ValidationError" {
+        return None;
+    }
+    let why = field("failure_reason")?;
+    let why = why.strip_prefix("Validation failed: ").unwrap_or(why);
+    Some(why.chars().take(240).collect())
 }
 
 fn transport_error(e: ureq::Error) -> VaultError {
@@ -896,6 +1060,20 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+/// "2026-12-18" (UTC) for seconds since the epoch (Howard Hinnant's `civil_from_days`).
+pub fn date_of(unix: u64) -> String {
+    let days = (unix / 86_400) as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let doe = days - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// "2026-12-18 14:20 UTC" for an RFC 3339 time in UTC; other offsets keep theirs.
@@ -1019,6 +1197,9 @@ mod tests {
             parse_timestamp("2026-12-18T14:20:50Z")
         );
         assert_eq!(parse_timestamp("2024-02-29T00:00:00Z"), Some(1_709_164_800));
+        assert_eq!(date_of(0), "1970-01-01");
+        assert_eq!(date_of(1_709_164_800 + 86_399), "2024-02-29");
+        assert_eq!(date_of(1_798_761_600), "2027-01-01");
         assert_eq!(parse_timestamp("yesterday"), None);
         assert_eq!(parse_timestamp("2026-13-01T00:00:00Z"), None);
         assert_eq!(

@@ -336,10 +336,9 @@ impl AppState {
     pub fn switch_store(&mut self, dir: PathBuf, lock_after: bool) {
         self.store_dir_display = dir.display().to_string();
         self.store_dir = Some(dir.clone());
-        self.pass_dir = Some(dir.clone());
         self.vault_kind = crate::config::VaultKind::Pass;
         self.config.vault = crate::config::VaultKind::Pass;
-        self.orkestia.close_vault();
+        self.save_config();
         self.entries.clear();
         self.folders.clear();
         self.filtered_indices.clear();

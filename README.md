@@ -20,6 +20,7 @@ Designed to feel like a fast, local-only Proton Pass while staying 100% compatib
   - Structured detail inspector for Logins, Payment Cards, SSH Keys, Identities, Custom Fields, and Secure Notes, plus a Raw `pass` view toggle.
 - **Responsive layout**: three panes in a wide window; the sidebar slides in over the list and entry below 960pt; below 680pt one pane at a time, with a back button from the entry to the list. The window resizes between 480×440 and 1600×1200 and doesn't maximize.
 - **Built-in Live 2FA / TOTP**: Pure-Rust RFC 6238 generator supporting both `otpauth://totp/...` URIs and bare Base32 `totp:` secrets with countdown timers.
+- **Orkestia Vault**: an organization's vault next to the pass store: store secrets and say which workflows and agents may use them, without revealing their values. See [Orkestia Vault](#orkestia-vault).
 - **Passkeys and a browser extension**: passGUI keeps WebAuthn passkeys (ES256 and Ed25519) in ordinary pass entries and answers sites' passkey requests in Chrome, Chromium, Brave, Edge, Vivaldi and Firefox through a companion extension, which also fills logins and one-time codes. Passkeys move in and out as Bitwarden JSON, KeePassXC `.passkey` and FIDO CXF files. See [Passkeys and the browser extension](#passkeys-and-the-browser-extension).
 - **CSPRNG Password & Passphrase Generator**: Random passwords (length, uppercase, lowercase, digits, symbols, ambiguous exclusion) and memorable passphrases with live entropy & strength scoring.
 - **Secret Clipboard & Memory Hygiene**:
@@ -197,23 +198,34 @@ After `pass git pull` brings in passkeys or logins from another computer, use Se
 
 ## Orkestia Vault
 
-passGUI can open an organization's [Orkestia](https://orkestia.dev) Vault instead of the pass store: Settings → **Orkestia Vault** → **Connect…**, or **Connect an Orkestia Vault** in the onboarding. It talks to the Orkestia MCP server (`https://mcp.orkestia.dev/mcp` by default) with an Orkestia API key.
+passGUI can also open an organization's [Orkestia](https://orkestia.dev) Vault. It is a different kind of vault from the pass store: a secret's value is sealed, workflows and agents use it by reference, and access rules say which of them may. So it has its own screen, for storing secrets and saying how they may be used.
 
-![The Orkestia Vault open in passGUI](docs/screenshots/orkestia-vault.png)
+Connect with an Orkestia API key in Settings → **Orkestia Vault** → **Connect…**, or with **Connect an Orkestia Vault** in the onboarding. The vault selector at the top of the sidebar then switches between the two.
 
-- **Connect**: server, organization (taken from the key when left empty), mount (`kv`) and, optionally, a folder to stay under. **Test connection** shows who the key signs in as, its organization and how many secrets it sees; nothing is saved until **Connect**.
-- **Browsing**: the list and the folders come from the secret paths (`vault.secret.list`), metadata only. Selecting one opens its description, labels, access rules and versions (`vault.secret.metadata.get`).
-- **Values**: by default the vault keeps them sealed. Workflows and agents use them by reference, and an API key can't read them back. passGUI then marks the secret **Sealed**. Where the vault does release a value (`vault.secret.read`, audited by the vault), passGUI shows it like a pass entry.
-- **Writing**: **New item** creates a secret only if the path is free (check-and-set 0). **New version** writes over the version you opened and fails if someone changed it since. The description and labels are kept, and a one-line value is stored without pass's trailing newline.
+![A secret in the Orkestia Vault](docs/screenshots/orkestia-vault.png)
+
+- **Connecting** takes only the API key. **Advanced** has the server (`https://mcp.orkestia.dev/mcp` by default), the organization (taken from the key when left empty), the mount (`kv`) and a folder to stay under. **Test connection** shows who the key signs in as and how many secrets it sees; nothing is saved until **Connect**.
+- **Browsing**: secrets by folder, with their description, last change and version. Search looks in paths and descriptions. The list stops at 500 secrets; connect with a folder to narrow it.
+- **A secret** shows:
+  - **Who can use it**: each access rule in words: who, in which workflows, started how, and whether the value is revealed. A new secret has no rules, so nobody can use it yet.
+  - **Where it can be sent**: the hosts, methods and header of its HTTP binding.
+  - **Activity**: the vault's audit log for the path, allowed and denied. A key that may not read the log is told so.
+  - **Versions**.
+- **Storing**: **New secret** takes a path, the value (typed, pasted or generated), and a description and labels, which aren't encrypted. The value is saved exactly as typed, and the path must be free. **Rotate** writes a new version over the one you opened, and fails if someone else wrote one since.
+- **Allowing use**: **Allow use** takes who (a role, or a member, agent or API token by ID), which workflows, how their runs start, and the hosts, methods and header. Workflows are picked by name, never typed: the built-in ones (HTTP request, deploy an app, run a job, roll back an app), your organization's saved workflows that use secrets, each with what it does, and any already named on the secret. Listing the saved ones needs an API key that may list them; without it the built-in ones remain. By default the value is never revealed: the vault uses it on the workflow's behalf. Every change to access is shown for review before it is applied, is refused if someone else changed the access since you opened the secret, and keeps what passGUI doesn't show (limits, destinations) as it was.
+
+  ![Choosing who may use a secret, and which workflows](docs/screenshots/orkestia-allow-use.png)
 - **Deleting** asks first, then removes the path with all its versions.
-- **Switching**: **Use pass** in Settings goes back to the pass store, and **Disconnect** deletes the saved key. The browser extension, passkeys, deep search and git sync stay with the pass store.
+
+The browser extension, passkeys, the tray, deep search and git sync keep using the pass store, whichever vault is on screen. The lock screen's passphrase is the pass store's, so it covers the Orkestia screen only when one of those needs it. **Use pass** in Settings goes back to pass, and **Disconnect** deletes the saved key.
 
 ### Security
 
 - The API key lives in the desktop keyring: the Secret Service on Linux, the login Keychain on macOS. It is never written to `config.json`. The typed key is wiped from the form once saved.
 - The key goes only in the `Authorization` header to the configured server, over TLS. rustls verifies against the Mozilla roots and prefers the X25519MLKEM768 key exchange. `http://` is accepted only for `localhost`, for tests. Redirects aren't followed, and addresses with a user name or password are refused.
 - Every call has a 30 s timeout (10 s to connect) and reads at most 4 MiB.
-- Answers are parsed into JSON whose strings are zeroed on drop. A revealed value lives in `Zeroizing` memory and is dropped on lock, idle timeout, selection change or window close.
+- Values are written and never read back: passGUI reads only metadata and the audit log. A typed value is masked, and is dropped when its form closes, on lock and after the idle timeout.
+- Answers are parsed into JSON whose strings are zeroed on drop.
 - passGUI logs nothing. Errors are fixed sentences or the vault's own error codes, never server text that could echo a request.
 
 ## Packaging (`.deb` and `.AppImage`)
@@ -239,7 +251,7 @@ All tests use isolated ephemeral `GNUPGHOME` and `PASSWORD_STORE_DIR` temporary 
 cargo test
 ```
 
-The Orkestia Vault tests (`tests/orkestia_e2e.rs`) run against a fake MCP server on 127.0.0.1. Its answers are shaped like the real server's (`tests/fixtures/orkestia/`, with every identifier replaced). Keys are kept in memory, never in your keyring.
+The Orkestia Vault tests (`tests/orkestia_e2e.rs`) run against a fake MCP server on 127.0.0.1. Its answers are shaped like the real server's (`tests/fixtures/orkestia/`, with every identifier replaced). Keys are kept in memory, never in your keyring. To try the screen by hand, `cargo run --example fake_orkestia` serves that fake vault with sample secrets and prints the address and API key to connect with.
 
 The onboarding's SSH test needs a server: point it at a bare pass repository reachable with key auth and an already trusted host key.
 

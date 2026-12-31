@@ -3,7 +3,7 @@
 use passgui::app_state::{AppState, EditorModal, GeneratorModal, LockScreen, ModalState};
 use passgui::config::AppConfig;
 use passgui::onboarding::{Onboarding, Origin, Step};
-use passgui::orkestia::state::{OrkestiaForm, demo as orkestia_demo};
+use passgui::orkestia::state::{OrkestiaDialog, OrkestiaForm, demo as orkestia_demo};
 use passgui::setup::{InstallHint, KexAdvice, RemoteReport, SshClient, StoreInfo};
 use passgui::tray::{build_tray_menu, start_tray};
 use passgui::ui::icons::{export_hicolor_icons, export_macos_iconset, tray_icon};
@@ -508,7 +508,7 @@ fn main() {
                 s.orkestia.form = OrkestiaForm::for_connection(&orkestia_demo::connection());
                 s.orkestia.form.key = rune::TextEdit::new("ork_demo_not_a_real_key").secure();
                 s.orkestia.form.report = Some(orkestia_demo::report());
-                s.modal = Some(ModalState::Orkestia);
+                s.modal = Some(ModalState::Orkestia(Box::new(OrkestiaDialog::Connect)));
             }),
             ("orkestia-settings", |s| {
                 *s = AppState::demo(true);
@@ -522,22 +522,34 @@ fn main() {
             ("orkestia-folder", |s| {
                 *s = AppState::demo(true);
                 orkestia_demo::open_vault(s);
-                s.selected_folder = Some("team".into());
-                s.rebuild_filter();
+                s.orkestia_show_folder(Some("team".into()));
+            }),
+            ("orkestia-unused", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_unused(s);
+            }),
+            ("orkestia-allow-use", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::allow_use(s, false);
+            }),
+            ("orkestia-review", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::allow_use(s, true);
+            }),
+            ("orkestia-new-secret", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_vault(s);
+                s.orkestia_new_secret();
+            }),
+            ("orkestia-rotate", |s| {
+                *s = AppState::demo(true);
+                orkestia_demo::open_vault(s);
+                s.orkestia_rotate();
             }),
             ("orkestia-delete", |s| {
                 *s = AppState::demo(true);
                 orkestia_demo::open_vault(s);
-                s.modal = Some(ModalState::ConfirmDelete {
-                    path: "team/ops/grafana-admin".into(),
-                });
-            }),
-            ("orkestia-new-version", |s| {
-                *s = AppState::demo(true);
-                orkestia_demo::open_vault(s);
-                s.modal = Some(ModalState::Editor(Box::new(EditorModal::new_version(
-                    "team/ops/grafana-admin",
-                ))));
+                s.orkestia_ask_delete();
             }),
             ("onboarding-orkestia", |s| {
                 onboarding_scene(s, Step::Orkestia);

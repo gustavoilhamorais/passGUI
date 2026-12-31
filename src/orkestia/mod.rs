@@ -1,27 +1,27 @@
-//! The Orkestia Vault as a passGUI vault, next to the pass store ([`crate::vault::PassBackend`]).
+//! The Orkestia Vault: an organization's secrets, on a screen of their own next to the pass store.
 //!
-//! passGUI lists the paths an Orkestia API key can see (metadata only), opens one on selection
-//! (its metadata and versions, and its value where the vault releases it), writes new versions
-//! with check-and-set, and deletes paths after a confirmation. Folders are the paths' segments.
+//! It isn't a second pass store. Values are sealed: passGUI writes them and never reads one back,
+//! and what matters about a secret is who may use it, where it may be sent and what has happened
+//! to it. So passGUI lists the paths an API key can see (metadata only), shows a secret's access
+//! rules, destinations, activity and versions, writes new versions with check-and-set, changes
+//! access after a review, and deletes paths after a confirmation.
 //!
-//! The vault keeps values sealed from API keys by default (`vault.secret.read` isn't exposed for
-//! direct calls): workflows and agents use them by reference. passGUI then shows everything but
-//! the value, and writing a new version still works.
+//! The window keeps all of this apart from the pass store's state ([`state::OrkestiaState`]), so
+//! the browser extension, the tray and the lock screen keep working on pass meanwhile.
 
+pub mod access;
 pub mod client;
 pub mod keyring;
 pub mod state;
+pub mod workflows;
 
-use crate::pass_format::ParsedEntry;
-use crate::vault::{GitStatus, VaultEntryMeta};
-use crate::worker::{WorkerRequest, WorkerResponse};
 pub use client::{
-    ApiKey, Client, Connection, Identity, SecretDetail, SecretSummary, SecretValue, SecretWrite,
-    VaultError,
+    ApiKey, AuditEvent, Client, Connection, Identity, SecretDetail, SecretSummary, SecretValue,
+    SecretWrite, VaultError,
 };
 pub use keyring::KeyStore;
-use std::collections::HashMap;
-use std::fmt;
+use serde_json::Value;
+pub use workflows::SavedWorkflow;
 
 #[derive(Debug)]
 pub enum VaultRequest {
@@ -37,9 +37,40 @@ pub enum VaultRequest {
         key: Option<ApiKey>,
     },
     /// Work on this vault from now on (its key from the keyring), and list it.
-    Use(Connection),
+    Open(Connection),
     /// Delete this vault's key from the keyring.
     Forget(Connection),
+    /// List the open vault again.
+    List,
+    /// The organization's saved workflows, which rules can name.
+    Workflows,
+    /// A secret's metadata, rules, binding and versions.
+    Load {
+        path: String,
+    },
+    /// A secret's audit events.
+    Activity {
+        path: String,
+    },
+    /// A new secret (check-and-set 0) or a new version over the one that was opened.
+    Write(SecretWrite),
+    Delete {
+        path: String,
+    },
+    SetAccess(Box<AccessChange>),
+}
+
+/// A reviewed change of a secret's access rules and usage binding.
+#[derive(Debug)]
+pub struct AccessChange {
+    pub path: String,
+    /// The rules and binding the change was reviewed against.
+    pub seen_rules: Vec<Value>,
+    pub seen_usage: Option<Value>,
+    /// What to write; `None` leaves it.
+    pub rules: Option<Vec<Value>>,
+    /// `Value::Null` removes the binding.
+    pub usage: Option<Value>,
 }
 
 /// What a connection test found.
@@ -54,252 +85,43 @@ pub struct VaultReport {
     pub key_saved: bool,
 }
 
-/// A secret opened on selection: its metadata, and its value where the vault released it.
-pub struct OpenedSecret {
-    pub path: String,
-    pub detail: SecretDetail,
-    pub value: Option<Box<ParsedEntry>>,
-    /// The vault keeps the value from this key.
-    pub sealed: bool,
-}
-
-impl fmt::Debug for OpenedSecret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OpenedSecret")
-            .field("path", &self.path)
-            .field("sealed", &self.sealed)
-            .field("value", &self.value.as_ref().map(|_| ".."))
-            .finish()
-    }
-}
-
 #[derive(Debug)]
 pub enum VaultResponse {
     Tested(Result<VaultReport, VaultError>),
     Connected(Result<VaultReport, VaultError>),
-    /// [`VaultRequest::Use`]: the vault, listed.
+    /// [`VaultRequest::Open`]: the vault, listed.
     Opened {
         conn: Connection,
-        result: Result<(Identity, Vec<VaultEntryMeta>), VaultError>,
-    },
-    Entry {
-        path: String,
-        result: Result<Box<OpenedSecret>, VaultError>,
+        result: Result<(Identity, Vec<SecretSummary>), VaultError>,
     },
     Forgotten(Result<(), String>),
-}
-
-/// What a write keeps of the version it replaces: check-and-set on it, same description and
-/// labels.
-#[derive(Clone, Debug, Default)]
-struct Seen {
-    version: u64,
-    description: String,
-    labels: Vec<(String, String)>,
-}
-
-/// The open Orkestia Vault, on the vault worker.
-pub struct VaultBackend {
-    client: Client,
-    /// The versions and metadata last seen, for check-and-set writes.
-    seen: HashMap<String, Seen>,
-    /// The vault refused to release a value once: it won't for this key.
-    sealed: bool,
-}
-
-impl VaultBackend {
-    pub fn new(client: Client) -> Self {
-        Self {
-            client,
-            seen: HashMap::new(),
-            sealed: false,
-        }
-    }
-
-    pub fn connection(&self) -> &Connection {
-        self.client.connection()
-    }
-
-    pub fn list_entries(&mut self) -> Result<Vec<VaultEntryMeta>, VaultError> {
-        let list = self.client.list()?;
-        for s in &list {
-            let seen = self.seen.entry(s.path.clone()).or_default();
-            seen.version = s.version;
-            seen.description = s.description.clone();
-        }
-        Ok(list.iter().map(SecretSummary::to_entry).collect())
-    }
-
-    /// The secret's metadata, and its value unless the vault keeps it sealed.
-    pub fn open(&mut self, path: &str) -> Result<OpenedSecret, VaultError> {
-        let detail = self.client.metadata(path)?;
-        self.seen.insert(
-            detail.path.clone(),
-            Seen {
-                version: detail.version,
-                description: detail.description.clone(),
-                labels: detail.labels.clone(),
-            },
-        );
-        let value = if self.sealed {
-            None
-        } else {
-            match self.client.reveal(&detail.path) {
-                Ok(v) => Some(Box::new(ParsedEntry::parse(v.as_str()))),
-                Err(VaultError::Sealed) => {
-                    self.sealed = true;
-                    None
-                }
-                Err(e) => return Err(e),
-            }
-        };
-        Ok(OpenedSecret {
-            path: detail.path.clone(),
-            sealed: value.is_none(),
-            detail,
-            value,
-        })
-    }
-
-    /// `pass insert`'s counterpart: a new secret (`overwrite` false, check-and-set 0) or a new
-    /// version over the one last seen.
-    pub fn save(&mut self, path: &str, content: &str, overwrite: bool) -> Result<u64, VaultError> {
-        let path = client::clean_path(path).ok_or(VaultError::Refused("INVALID_PATH".into()))?;
-        let base = if overwrite {
-            match self.seen.get(&path) {
-                // Labels come with the metadata: a path only listed hasn't got them yet.
-                Some(seen) if seen.version > 0 && !seen.labels.is_empty() => seen.clone(),
-                _ => match self.client.metadata(&path) {
-                    Ok(d) => Seen {
-                        version: d.version,
-                        description: d.description,
-                        labels: d.labels,
-                    },
-                    Err(VaultError::NotFound) => Seen::default(),
-                    Err(e) => return Err(e),
-                },
-            }
-        } else {
-            Seen::default()
-        };
-        let Seen {
-            version: cas,
-            description,
-            labels,
-        } = base;
-        let description = if description.is_empty() {
-            "Saved with passGUI".to_owned()
-        } else {
-            description
-        };
-        let version = self.client.write(&SecretWrite {
-            path: path.clone(),
-            value: SecretValue::new(secret_text(content)),
-            cas,
-            description,
-            labels,
-        })?;
-        if let Some(seen) = self.seen.get_mut(&path) {
-            seen.version = version;
-        }
-        Ok(version)
-    }
-
-    pub fn remove(&mut self, path: &str) -> Result<(), VaultError> {
-        self.client.delete(path)?;
-        self.seen.remove(path);
-        Ok(())
-    }
-
-    /// The first line of the value, for a quick copy.
-    fn password(&mut self, path: &str) -> Result<zeroize::Zeroizing<String>, VaultError> {
-        if self.sealed {
-            return Err(VaultError::Sealed);
-        }
-        let value = self.client.reveal(path).inspect_err(|e| {
-            if *e == VaultError::Sealed {
-                self.sealed = true;
-            }
-        })?;
-        let first = value.as_str().lines().next().unwrap_or_default();
-        Ok(zeroize::Zeroizing::new(first.to_owned()))
-    }
-
-    /// Runs `req` if it's one the vault answers, or hands it back for the pass store.
-    pub fn handle(&mut self, req: WorkerRequest) -> Result<WorkerResponse, Box<WorkerRequest>> {
-        Ok(match req {
-            WorkerRequest::RefreshVault => WorkerResponse::VaultRefreshed {
-                entries: self.list_entries().map_err(|e| e.to_string()),
-                git: GitStatus::default(),
-            },
-            WorkerRequest::DecryptEntry { path } => {
-                let result = self.open(&path).map(Box::new);
-                WorkerResponse::Vault(VaultResponse::Entry { path, result })
-            }
-            WorkerRequest::QuickCopyPassword { path } => WorkerResponse::QuickCopyReady {
-                secret: self.password(&path).map_err(|e| e.to_string()),
-                path,
-            },
-            WorkerRequest::SaveEntry {
-                path,
-                content,
-                force,
-            } => WorkerResponse::EntrySaved {
-                result: self
-                    .save(&path, &content, force)
-                    .map(|_| ())
-                    .map_err(|e| match e {
-                        VaultError::Conflict if !force => {
-                            "A secret already exists at that path.".to_owned()
-                        }
-                        e => e.to_string(),
-                    }),
-                path,
-            },
-            WorkerRequest::DeleteEntry { path } => WorkerResponse::EntryDeleted {
-                result: self.remove(&path).map_err(|e| e.to_string()),
-                path,
-            },
-            WorkerRequest::RenameEntry { old_path, new_path } => WorkerResponse::EntryRenamed {
-                old_path,
-                new_path,
-                result: Err(NO_MOVE.to_owned()),
-            },
-            WorkerRequest::DuplicateEntry { dst_path, .. } => WorkerResponse::EntryDuplicated {
-                dst_path,
-                result: Err(NO_MOVE.to_owned()),
-            },
-            WorkerRequest::DeepSearch { query } => WorkerResponse::DeepSearchDone {
-                query,
-                result: Err(
-                    "Deep search reads every value; the Orkestia Vault keeps them sealed."
-                        .to_owned(),
-                ),
-            },
-            WorkerRequest::GitPull | WorkerRequest::GitPush => WorkerResponse::GitSyncDone {
-                op: "sync",
-                result: Err("The Orkestia Vault keeps its own history (versions).".to_owned()),
-                git: GitStatus::default(),
-            },
-            // Nothing of the vault is cached on this side: the app wipes what it opened.
-            WorkerRequest::LockGpgAgent => WorkerResponse::GpgLocked { result: Ok(()) },
-            WorkerRequest::CheckUnlock => WorkerResponse::UnlockChecked(Default::default()),
-            WorkerRequest::Guarded { request, .. } => return self.handle(*request),
-            other => return Err(Box::new(other)),
-        })
-    }
-}
-
-const NO_MOVE: &str = "The Orkestia Vault can't move or copy a sealed secret: write it at the new \
-                       path, then delete the old one.";
-
-/// A one-line value is stored without the newline pass ends it with, so an API token written
-/// from passGUI is exactly the token for the workflows that use it.
-fn secret_text(content: &str) -> &str {
-    match content.strip_suffix('\n') {
-        Some(line) if !line.contains('\n') => line,
-        _ => content,
-    }
+    Listed(Result<Vec<SecretSummary>, VaultError>),
+    Workflows(Result<Vec<SavedWorkflow>, VaultError>),
+    Loaded {
+        path: String,
+        result: Result<Box<SecretDetail>, VaultError>,
+    },
+    Activity {
+        path: String,
+        result: Result<Vec<AuditEvent>, VaultError>,
+    },
+    Written {
+        path: String,
+        cas: u64,
+        result: Result<u64, VaultError>,
+        /// After a conflict: the secret as it is now.
+        latest: Option<Box<SecretDetail>>,
+    },
+    Deleted {
+        path: String,
+        result: Result<(), VaultError>,
+    },
+    AccessSet {
+        path: String,
+        result: Result<(), VaultError>,
+        /// The secret as it is after the call, whatever happened.
+        latest: Option<Box<SecretDetail>>,
+    },
 }
 
 /// Connects with `key`, or the keyring's key for `conn`.
@@ -340,10 +162,27 @@ fn test(client: &mut Client) -> Result<VaultReport, VaultError> {
     })
 }
 
-/// The vault worker's side of [`VaultRequest`].
+/// Writes the reviewed change, if access is still what it was reviewed against. The binding goes
+/// first: if the rules then fail to write, nobody new was let in, and only the destinations
+/// changed, as reviewed.
+fn set_access(client: &mut Client, change: &AccessChange) -> Result<(), VaultError> {
+    let now = client.metadata(&change.path)?;
+    if now.rules != change.seen_rules || now.usage != change.seen_usage {
+        return Err(VaultError::AccessChanged);
+    }
+    if let Some(usage) = &change.usage {
+        client.set_usage(&change.path, usage)?;
+    }
+    if let Some(rules) = &change.rules {
+        client.set_rules(&change.path, rules)?;
+    }
+    Ok(())
+}
+
+/// The vault worker's side of [`VaultRequest`]. `open`: the vault being worked on.
 pub fn handle_vault(
     keys: &KeyStore,
-    open: &mut Option<VaultBackend>,
+    open: &mut Option<Client>,
     req: VaultRequest,
 ) -> VaultResponse {
     match req {
@@ -363,7 +202,7 @@ pub fn handle_vault(
             });
             VaultResponse::Connected(result)
         }
-        VaultRequest::Use(conn) => {
+        VaultRequest::Open(conn) => {
             *open = None;
             let result = client_for(keys, &conn, None).and_then(|mut c| {
                 let server = c.initialize()?;
@@ -372,10 +211,9 @@ pub fn handle_vault(
                 if !client::same_org(&c.connection().organization, &identity.organization) {
                     return Err(VaultError::WrongOrganization);
                 }
-                let mut backend = VaultBackend::new(c);
-                let entries = backend.list_entries()?;
-                *open = Some(backend);
-                Ok((identity, entries))
+                let secrets = c.list()?;
+                *open = Some(c);
+                Ok((identity, secrets))
             });
             VaultResponse::Opened { conn, result }
         }
@@ -383,23 +221,56 @@ pub fn handle_vault(
             *open = None;
             VaultResponse::Forgotten(keys.delete(&conn.normalized().account()))
         }
+        VaultRequest::List => VaultResponse::Listed(on(open, Client::list)),
+        VaultRequest::Workflows => VaultResponse::Workflows(on(open, Client::saved_workflows)),
+        VaultRequest::Load { path } => {
+            let result = on(open, |c| c.metadata(&path).map(Box::new));
+            VaultResponse::Loaded { path, result }
+        }
+        VaultRequest::Activity { path } => {
+            let result = on(open, |c| c.activity(&path));
+            VaultResponse::Activity { path, result }
+        }
+        VaultRequest::Write(write) => {
+            let result = on(open, |c| c.write(&write));
+            let latest = (result == Err(VaultError::Conflict))
+                .then(|| on(open, |c| c.metadata(&write.path)).ok())
+                .flatten()
+                .map(Box::new);
+            VaultResponse::Written {
+                cas: write.cas,
+                path: write.path,
+                result,
+                latest,
+            }
+        }
+        VaultRequest::Delete { path } => {
+            let result = on(open, |c| c.delete(&path).map(drop));
+            VaultResponse::Deleted { path, result }
+        }
+        VaultRequest::SetAccess(change) => {
+            let result = on(open, |c| set_access(c, &change));
+            let latest = on(open, |c| c.metadata(&change.path)).ok().map(Box::new);
+            VaultResponse::AccessSet {
+                path: change.path,
+                result,
+                latest,
+            }
+        }
     }
+}
+
+/// Runs `f` on the open vault.
+fn on<T>(
+    open: &mut Option<Client>,
+    f: impl FnOnce(&mut Client) -> Result<T, VaultError>,
+) -> Result<T, VaultError> {
+    f(open.as_mut().ok_or(VaultError::NotConnected)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn one_line_values_lose_the_trailing_newline() {
-        assert_eq!(secret_text("tok_123\n"), "tok_123");
-        assert_eq!(secret_text("tok_123"), "tok_123");
-        assert_eq!(
-            secret_text("pw\nlogin: alice\n"),
-            "pw\nlogin: alice\n",
-            "a multi-line entry keeps pass's format"
-        );
-    }
 
     #[test]
     fn a_key_is_needed_to_connect() {
@@ -427,6 +298,17 @@ mod tests {
         assert!(matches!(
             client_for(&keys, &plain, Some(ApiKey::new("k"))),
             Err(VaultError::InvalidUrl(_))
+        ));
+    }
+
+    #[test]
+    fn requests_need_an_open_vault() {
+        let keys = KeyStore::memory();
+        let mut open = None;
+        let resp = handle_vault(&keys, &mut open, VaultRequest::List);
+        assert!(matches!(
+            resp,
+            VaultResponse::Listed(Err(VaultError::NotConnected))
         ));
     }
 }

@@ -58,6 +58,8 @@ pub struct AppConfig {
     /// The Orkestia Vault connected in Settings: server, organization, mount. Its API key is in
     /// the desktop keyring, never here.
     pub orkestia: Option<crate::orkestia::Connection>,
+    /// That organization's name, for the vault selector.
+    pub orkestia_name: String,
     /// The vault opened at launch.
     pub vault: VaultKind,
 }
@@ -76,6 +78,7 @@ impl Default for AppConfig {
             recent_entries: Vec::new(),
             store_dir: None,
             orkestia: None,
+            orkestia_name: String::new(),
             vault: VaultKind::Pass,
         }
     }

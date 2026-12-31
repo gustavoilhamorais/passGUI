@@ -2,6 +2,7 @@ use crate::config::{AppConfig, ThemeMode, VaultKind};
 use crate::generator::{
     PassphraseOptions, PasswordOptions, generate_passphrase, generate_password,
 };
+use crate::orkestia::state::OrkestiaDialog;
 use crate::pass_format::ParsedEntry;
 use crate::site_index::{SiteIndex, StoreIndex};
 use crate::unlock::{Passphrase, UnlockError, UnlockMode, UnlockStatus};
@@ -63,17 +64,6 @@ impl EditorModal {
             notes: TextEdit::new(""),
             raw_body: TextEdit::new(""),
             base: None,
-        }
-    }
-
-    /// A new version of a secret whose value passGUI can't read (a sealed Orkestia Vault
-    /// secret): the fields start empty and the save writes over the current version.
-    pub fn new_version(path: &str) -> Self {
-        Self {
-            is_new: false,
-            original_path: Some(path.to_owned()),
-            path: TextEdit::new(path),
-            ..Self::new_entry(None)
         }
     }
 
@@ -209,8 +199,8 @@ pub enum ModalState {
     },
     /// Per-browser Flatpak override confirmation: shows the exact override diff and protocol scope.
     ConfirmFlatpakBrowser(Box<crate::browser::flatpak::FlatpakStatus>),
-    /// Connect to an Orkestia Vault (its form is [`crate::orkestia::state::OrkestiaState::form`]).
-    Orkestia,
+    /// The Orkestia Vault's screen: connecting, a secret's editor, its access, a confirmation.
+    Orkestia(Box<OrkestiaDialog>),
 }
 
 #[derive(Clone, Debug)]
@@ -232,6 +222,9 @@ pub struct LockScreen {
     pub opening_t0: Option<f64>,
     /// A request that found the key locked, sent again once it opens.
     pub pending: Option<Box<WorkerRequest>>,
+    /// Something of the pass store waits for the passphrase. The Orkestia Vault's screen is
+    /// covered only then.
+    pub needed: bool,
 }
 
 impl LockScreen {
@@ -243,6 +236,7 @@ impl LockScreen {
             opening: false,
             opening_t0: None,
             pending: None,
+            needed: false,
         }
     }
 }
@@ -281,8 +275,6 @@ pub struct AppState {
     pub sync_backend: Option<Backends>,
     /// The vault open: the pass store, or the Orkestia Vault.
     pub vault_kind: VaultKind,
-    /// The pass store, to go back to from the Orkestia Vault.
-    pub pass_dir: Option<PathBuf>,
     /// The Orkestia Vault's connection form, and what's open of it.
     pub orkestia: crate::orkestia::state::OrkestiaState,
     /// Approving a passkey also takes Touch ID where the Mac has it. Tests turn it off: a
@@ -340,7 +332,6 @@ impl AppState {
             .as_deref()
             .map(|d| SiteIndex::load_from(&d.join("sites.json")))
             .unwrap_or_default();
-        let pass_dir = store_dir.clone();
         let launch_orkestia = config.orkestia_at_launch().cloned();
         let sync_backend = if worker.is_none() {
             Some(Backends::new(backend, crate::orkestia::KeyStore::memory()))
@@ -373,7 +364,6 @@ impl AppState {
             worker,
             sync_backend,
             vault_kind: VaultKind::Pass,
-            pass_dir,
             orkestia: Default::default(),
             passkey_touch_id: true,
             splash: false,
@@ -394,9 +384,9 @@ impl AppState {
         };
         if let Some(conn) = launch_orkestia {
             state.open_orkestia(conn);
-            return state;
         }
-        let needs_setup = crate::onboarding::needed(&backend_for_check);
+        // Someone who opens the Orkestia Vault may have no pass store: no setup to offer them.
+        let needs_setup = !state.is_orkestia() && crate::onboarding::needed(&backend_for_check);
         state.request(WorkerRequest::RefreshVault);
         state.request(WorkerRequest::CheckUnlock);
         if needs_setup {
@@ -488,7 +478,6 @@ impl AppState {
             worker: None,
             sync_backend: None,
             vault_kind: VaultKind::Pass,
-            pass_dir: None,
             orkestia: Default::default(),
             passkey_touch_id: true,
             splash: false,
@@ -587,6 +576,7 @@ impl AppState {
         if self.is_locked() {
             if let Some(lock) = self.lock.as_mut() {
                 lock.pending = Some(Box::new(req));
+                lock.needed = true;
             }
             self.wants_window = true;
             return;
@@ -603,11 +593,21 @@ impl AppState {
         self.lock.as_ref().is_some_and(|l| !l.opening)
     }
 
+    /// The lock screen is over the window. Its passphrase is the pass store's, so the Orkestia
+    /// Vault's screen is covered only when something of pass needs it.
+    pub fn lock_covers(&self) -> bool {
+        self.lock
+            .as_ref()
+            .is_some_and(|l| !self.is_orkestia() || l.needed)
+    }
+
     /// Puts the lock screen up (or keeps the one that's up), hiding everything decrypted.
     fn engage_lock(&mut self) {
-        self.modal = None;
+        // The Orkestia Vault's dialogs hold nothing of pass, and the lock doesn't cover them.
+        if !(self.is_orkestia() && self.orkestia_dialog().is_some()) {
+            self.modal = None;
+        }
         self.active_entry = None;
-        self.orkestia.close_secret();
         self.password_revealed = false;
         self.show_raw = false;
         if !self.is_locked() {
@@ -907,8 +907,9 @@ impl AppState {
                     Err(e) => self.set_toast(format!("git {op} failed: {e}"), true),
                 }
             }
-            WorkerResponse::GpgLocked { .. } if self.vault_kind == VaultKind::Orkestia => {
-                self.set_toast("Locked: nothing of the Orkestia Vault is left open", false)
+            // No lock screen over the Orkestia Vault's screen to say it.
+            WorkerResponse::GpgLocked { result: Ok(()) } if self.is_orkestia() => {
+                self.set_toast("Password store locked and GPG cache cleared", false)
             }
             WorkerResponse::GpgLocked { result } => match (result, self.unlock.mode) {
                 // The lock screen says it.
@@ -945,6 +946,7 @@ impl AppState {
                 self.engage_lock();
                 if let Some(lock) = self.lock.as_mut() {
                     lock.pending = Some(retry);
+                    lock.needed = true;
                 }
                 self.wants_window = true;
                 if let Some(tx) = tx {
@@ -958,7 +960,6 @@ impl AppState {
         self.touch();
         self.selected_path = Some(path.clone());
         self.active_entry = None;
-        self.orkestia.close_secret();
         self.password_revealed = false;
         self.show_raw = false;
         self.decrypting = true;
@@ -971,7 +972,6 @@ impl AppState {
         self.touch();
         self.selected_path = None;
         self.active_entry = None;
-        self.orkestia.close_secret();
         self.password_revealed = false;
         self.show_raw = false;
         self.decrypting = false;
@@ -1085,7 +1085,6 @@ impl AppState {
         // A passkey request waiting for approval is denied: whoever locked walked away from it.
         self.passkey_prompt = None;
         self.active_entry = None;
-        self.orkestia.close_secret();
         self.password_revealed = false;
         self.show_raw = false;
         self.decrypting = false;
@@ -1103,11 +1102,16 @@ impl AppState {
         self.request(WorkerRequest::CheckUnlock);
     }
 
-    /// Idle time locks the vault while an entry is open, or at any time when there's a lock
-    /// screen to put up.
+    /// Idle time locks the vault while an entry is open or a secret is being typed, or at any
+    /// time when there's a lock screen to put up.
     fn auto_lock_armed(&self) -> bool {
+        let typing = matches!(
+            self.orkestia_dialog(),
+            Some(OrkestiaDialog::Editor(e)) if !e.value.text.is_empty()
+        );
         self.config.auto_lock_secs > 0
             && (self.active_entry.is_some()
+                || typing
                 || (self.unlock.mode == UnlockMode::Passphrase && self.lock.is_none()))
     }
 

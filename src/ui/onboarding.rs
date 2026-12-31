@@ -348,10 +348,10 @@ fn orkestia_step(s: &AppState, p: Palette) -> Vec<El> {
         heading(
             "ORKESTIA VAULT",
             "Connect an Orkestia Vault",
-            "passGUI lists the secrets your API key can see, without their values, and opens one when you select it. Test the connection first; nothing is saved until you connect.",
+            "For each secret your API key can see, passGUI shows who may use it, where it may be sent and what happened to it. Values stay sealed. Test the connection first; nothing is saved until you connect.",
             p,
         ),
-        crate::ui::orkestia::connect_form(form, p, &SHAKE),
+        crate::ui::orkestia::connect_form(form, p),
         actions(
             vec![
                 back_button(p),

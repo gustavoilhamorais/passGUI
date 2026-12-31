@@ -1,4 +1,4 @@
-use crate::orkestia::{KeyStore, VaultBackend, VaultRequest, VaultResponse};
+use crate::orkestia::{Client, KeyStore, VaultRequest, VaultResponse, handle_vault};
 use crate::pass_format::ParsedEntry;
 use crate::setup::{self, CreateError, CreatedStore, InstallHint, RemoteReport, StoreInfo, Tools};
 use crate::unlock::{self, Passphrase, UnlockError, UnlockStatus};
@@ -82,10 +82,8 @@ pub enum WorkerRequest {
     },
     /// The onboarding's work ([`crate::setup`]).
     Setup(SetupRequest),
-    /// Connect, test, open or forget an Orkestia Vault ([`crate::orkestia`]).
+    /// Anything about the Orkestia Vault ([`crate::orkestia`]). It runs on a thread of its own.
     Vault(VaultRequest),
-    /// Back to the pass store: closes the Orkestia Vault, and indexes the store.
-    UsePass,
 }
 
 #[derive(Debug)]
@@ -200,11 +198,10 @@ pub enum WorkerResponse {
     Vault(VaultResponse),
 }
 
-/// What the worker works on: the pass store, and the Orkestia Vault while one is open (it then
-/// answers the entry requests).
+/// What the worker works on: the pass store, and the Orkestia Vault while one is open.
 pub struct Backends {
     pub pass: PassBackend,
-    pub orkestia: Option<VaultBackend>,
+    pub vault: Option<Client>,
     /// Where Orkestia API keys are kept.
     pub keys: KeyStore,
 }
@@ -213,44 +210,69 @@ impl Backends {
     pub fn new(pass: PassBackend, keys: KeyStore) -> Self {
         Self {
             pass,
-            orkestia: None,
+            vault: None,
             keys,
         }
     }
 }
 
 pub struct VaultWorker {
-    tx: Sender<WorkerRequest>,
+    pass: Sender<WorkerRequest>,
+    orkestia: Sender<VaultRequest>,
     rx: Receiver<WorkerResponse>,
 }
 
 impl VaultWorker {
-    pub fn spawn(backend: Backends, wake: impl Fn() + Send + 'static) -> Self {
-        let (req_tx, req_rx) = mpsc::channel::<WorkerRequest>();
+    /// The pass store and the Orkestia Vault each get a thread: a slow network never holds up
+    /// pass.
+    pub fn spawn(backends: Backends, wake: impl Fn() + Send + Clone + 'static) -> Self {
+        let (pass_tx, pass_rx) = mpsc::channel::<WorkerRequest>();
+        let (orkestia_tx, orkestia_rx) = mpsc::channel::<VaultRequest>();
         let (resp_tx, resp_rx) = mpsc::channel::<WorkerResponse>();
+        let Backends {
+            pass: mut store,
+            mut vault,
+            keys,
+        } = backends;
 
+        let answers = resp_tx.clone();
+        let woke = wake.clone();
         thread::Builder::new()
             .name("passgui-vault-worker".into())
             .spawn(move || {
-                let mut backend = backend;
-                while let Ok(req) = req_rx.recv() {
-                    let resp = handle_request(&mut backend, req);
+                while let Ok(req) = pass_rx.recv() {
+                    if answers.send(handle_pass(&mut store, req)).is_err() {
+                        break;
+                    }
+                    woke();
+                }
+            })
+            .expect("spawn vault worker thread");
+        thread::Builder::new()
+            .name("passgui-orkestia-worker".into())
+            .spawn(move || {
+                while let Ok(req) = orkestia_rx.recv() {
+                    let resp = WorkerResponse::Vault(handle_vault(&keys, &mut vault, req));
                     if resp_tx.send(resp).is_err() {
                         break;
                     }
                     wake();
                 }
             })
-            .expect("spawn vault worker thread");
+            .expect("spawn orkestia worker thread");
 
         Self {
-            tx: req_tx,
+            pass: pass_tx,
+            orkestia: orkestia_tx,
             rx: resp_rx,
         }
     }
 
     pub fn send(&self, req: WorkerRequest) {
-        let _ = self.tx.send(req);
+        match req {
+            WorkerRequest::Vault(req) => drop(self.orkestia.send(req)),
+            req => drop(self.pass.send(req)),
+        }
     }
 
     pub fn drain(&self) -> Vec<WorkerResponse> {
@@ -262,36 +284,14 @@ impl VaultWorker {
     }
 }
 
-/// Runs one request: on the Orkestia Vault while one is open, else on the pass store.
+/// Runs one request here and now, for callers without a worker.
 pub fn handle_request(backends: &mut Backends, req: WorkerRequest) -> WorkerResponse {
-    let req = match req {
+    match req {
         WorkerRequest::Vault(req) => {
-            return WorkerResponse::Vault(crate::orkestia::handle_vault(
-                &backends.keys,
-                &mut backends.orkestia,
-                req,
-            ));
+            WorkerResponse::Vault(handle_vault(&backends.keys, &mut backends.vault, req))
         }
-        WorkerRequest::UsePass => {
-            backends.orkestia = None;
-            return WorkerResponse::StoreSwitched {
-                entries: backends.pass.list_entries(),
-                git: backends.pass.git_status(),
-            };
-        }
-        WorkerRequest::UseStore(dir) => {
-            backends.orkestia = None;
-            WorkerRequest::UseStore(dir)
-        }
-        req => match backends.orkestia.as_mut() {
-            Some(vault) => match vault.handle(req) {
-                Ok(resp) => return resp,
-                Err(req) => *req,
-            },
-            None => req,
-        },
-    };
-    handle_pass(&mut backends.pass, req)
+        req => handle_pass(&mut backends.pass, req),
+    }
 }
 
 /// Runs one request against the pass store, which [`WorkerRequest::UseStore`] replaces.
@@ -399,8 +399,8 @@ pub fn handle_pass(backend: &mut PassBackend, req: WorkerRequest) -> WorkerRespo
                 WorkerResponse::PassphraseNeeded { retry: request }
             }
         }
-        // Routed by `handle_request` before the store sees them.
-        WorkerRequest::Vault(_) | WorkerRequest::UsePass => WorkerResponse::VaultRefreshed {
+        // Routed to the Orkestia Vault before the store sees it.
+        WorkerRequest::Vault(_) => WorkerResponse::VaultRefreshed {
             entries: backend.list_entries(),
             git: backend.git_status(),
         },
