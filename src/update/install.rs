@@ -443,6 +443,47 @@ pub enum RecoveryOutcome {
     Interrupted { from: Version, to: Version },
 }
 
+/// Returns `Ok(true)` if `a` and `b` are hard links to the same inode or have identical bytes,
+/// and `Ok(false)` if they are distinct files with differing content.
+fn files_identical_or_same(a: &Path, b: &Path) -> io::Result<bool> {
+    let ma = fs::symlink_metadata(a)?;
+    let mb = fs::symlink_metadata(b)?;
+    if !ma.file_type().is_file() || !mb.file_type().is_file() {
+        return Ok(false);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if ma.dev() == mb.dev() && ma.ino() == mb.ino() {
+            return Ok(true);
+        }
+    }
+    if ma.len() != mb.len() {
+        return Ok(false);
+    }
+    let mut fa = File::open(a)?;
+    let mut fb = File::open(b)?;
+    let mut ba = [0u8; 64 * 1024];
+    let mut bb = [0u8; 64 * 1024];
+    loop {
+        let na = fa.read(&mut ba)?;
+        if na == 0 {
+            return Ok(true);
+        }
+        let mut read_b = 0;
+        while read_b < na {
+            let nb = fb.read(&mut bb[read_b..na])?;
+            if nb == 0 {
+                return Ok(false);
+            }
+            read_b += nb;
+        }
+        if ba[..na] != bb[..na] {
+            return Ok(false);
+        }
+    }
+}
+
 /// Runs once on launch (after the IPC socket is listening and the first tick runs).
 ///
 /// - Cleans up stale `.staging.*` files in `running_path`'s directory (e.g. after `kill -9`
@@ -450,9 +491,16 @@ pub enum RecoveryOutcome {
 /// - If `state.pending_install` is set:
 ///   - Running `to_version` from `target_path`: deletes `.previous` and any leftover staged file,
 ///     clears `pending_install`, and saves `updates.json`.
-///   - Running `from_version` (interrupted): restores `backup_path` if `target_path` is missing,
-///     removes staged and backup leftovers when `target_path` is intact, clears `pending_install`,
-///     saves `updates.json`, and returns `RecoveryOutcome::Interrupted`.
+///   - If the swap already happened (`target_path` and `backup_path` both exist and differ) and
+///     this launch is NOT `to_version` from `target_path` (e.g. running `.previous` directly or a
+///     `.deb`/source build sharing the config dir): keeps both `backup_path` and `pending_install`
+///     intact and returns `RecoveryOutcome::None` so the way back is preserved and a later
+///     successful launch of the new version still confirms and cleans up.
+///   - If the swap did NOT happen (`target_path` missing while `backup_path` exists, or
+///     `target_path` and `backup_path` are the same file / identical bytes, or `backup_path` was
+///     never created): restores `backup_path` if `target_path` is missing, removes staged and
+///     backup leftovers, clears `pending_install`, saves `updates.json`, and returns
+///     `RecoveryOutcome::Interrupted` when running `from_version`.
 /// - Idempotent: running it again returns `RecoveryOutcome::None`.
 pub fn confirm_or_recover_launch(
     running_version: Version,
@@ -483,8 +531,22 @@ pub fn confirm_or_recover_launch(
         });
     }
 
-    // Interrupted (still running old version, or another path/version).
-    if !pending.target_path.exists() && pending.backup_path.exists() {
+    let target_exists = fs::symlink_metadata(&pending.target_path).is_ok();
+    let backup_exists = fs::symlink_metadata(&pending.backup_path).is_ok();
+
+    if target_exists && backup_exists {
+        // Keep the backup and pending record if the swap already replaced target_path with a
+        // different image (or if we cannot prove they are identical). Only remove backup_path
+        // when target_path and backup_path are the same file or identical bytes.
+        let swap_not_done =
+            files_identical_or_same(&pending.target_path, &pending.backup_path).unwrap_or(false);
+        if !swap_not_done {
+            return Ok(RecoveryOutcome::None);
+        }
+    }
+
+    // Swap did not happen (or target_path is missing with backup available): recover leftovers.
+    if !target_exists && backup_exists {
         let _ = fs::rename(&pending.backup_path, &pending.target_path);
         if let Some(parent) = pending.target_path.parent()
             && let Ok(d) = File::open(parent)
@@ -493,7 +555,7 @@ pub fn confirm_or_recover_launch(
         }
     }
     let _ = fs::remove_file(&pending.staged_path);
-    if pending.target_path.exists() {
+    if fs::symlink_metadata(&pending.target_path).is_ok() {
         let _ = fs::remove_file(&pending.backup_path);
     }
     state.pending_install = None;
@@ -877,5 +939,144 @@ mod tests {
             "unexpected error: {err}"
         );
         fs::set_permissions(ww_dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn post_swap_launch_of_previous_or_other_build_preserves_backup_and_pending_record() {
+        let (dir, launched, staged, orig_bytes, new_bytes) = setup_pair();
+        let state_path = dir.path().join("updates.json");
+        let mut state = UpdateState::default();
+        let uid = current_uid().ok();
+
+        let pending = execute_appimage_swap(SwapPlan {
+            launched: &launched,
+            staged_path: &staged,
+            expected_size: new_bytes.len() as u64,
+            expected_sha256: sha256(&new_bytes),
+            from_version: Version::new(0, 4, 1),
+            to_version: Version::new(0, 4, 2),
+            state_path: Some(&state_path),
+            state: &mut state,
+            expected_uid: uid,
+        })
+        .unwrap();
+
+        // Case A: User launches passGUI.AppImage.previous directly (0.4.1) because 0.4.2 failed
+        // to start. Backup and pending_install must both be kept, and nothing reported interrupted.
+        let mut loaded = UpdateState::load_from(&state_path).unwrap();
+        let outcome = confirm_or_recover_launch(
+            Version::new(0, 4, 1),
+            Some(&pending.backup_path),
+            &mut loaded,
+            Some(&state_path),
+        )
+        .unwrap();
+        assert_eq!(outcome, RecoveryOutcome::None);
+        assert_eq!(fs::read(&pending.backup_path).unwrap(), orig_bytes);
+        assert_eq!(fs::read(&launched.path).unwrap(), new_bytes);
+        assert_eq!(loaded.pending_install, Some(pending.clone()));
+        assert_eq!(
+            UpdateState::load_from(&state_path).unwrap().pending_install,
+            Some(pending.clone())
+        );
+
+        // Case B: User launches a .deb/source build (running_path = None) sharing config_dir.
+        let outcome =
+            confirm_or_recover_launch(Version::new(0, 4, 1), None, &mut loaded, Some(&state_path))
+                .unwrap();
+        assert_eq!(outcome, RecoveryOutcome::None);
+        assert_eq!(fs::read(&pending.backup_path).unwrap(), orig_bytes);
+        assert_eq!(loaded.pending_install, Some(pending.clone()));
+        assert_eq!(
+            UpdateState::load_from(&state_path).unwrap().pending_install,
+            Some(pending.clone())
+        );
+
+        // Later, a successful launch of 0.4.2 from target_path still confirms and cleans up.
+        let outcome = confirm_or_recover_launch(
+            Version::new(0, 4, 2),
+            Some(&launched.path),
+            &mut loaded,
+            Some(&state_path),
+        )
+        .unwrap();
+        assert_eq!(
+            outcome,
+            RecoveryOutcome::Confirmed {
+                version: Version::new(0, 4, 2)
+            }
+        );
+        assert!(!pending.backup_path.exists());
+        assert!(loaded.pending_install.is_none());
+        assert!(
+            UpdateState::load_from(&state_path)
+                .unwrap()
+                .pending_install
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn post_swap_same_size_different_bytes_preserved_while_copied_identical_backup_recovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let state_path = dir.path().join("updates.json");
+        let target = dir.path().join("passGUI.AppImage");
+        let backup = dir.path().join("passGUI.AppImage.previous");
+        let staged = dir.path().join(".passGUI.AppImage.staging.1.0");
+
+        let old_same_len = fake_image(b"version-0.4.1-AAAAAA");
+        let new_same_len = fake_image(b"version-0.4.2-BBBBBB");
+        assert_eq!(old_same_len.len(), new_same_len.len());
+
+        // 1. Same size, different bytes (swap happened): running older version preserves backup.
+        fs::write(&target, &new_same_len).unwrap();
+        fs::write(&backup, &old_same_len).unwrap();
+        let pending = PendingInstall {
+            from_version: Version::new(0, 4, 1),
+            to_version: Version::new(0, 4, 2),
+            target_path: target.clone(),
+            staged_path: staged.clone(),
+            backup_path: backup.clone(),
+        };
+        let mut state = UpdateState {
+            pending_install: Some(pending.clone()),
+            ..Default::default()
+        };
+        state.save_to(&state_path).unwrap();
+
+        let outcome = confirm_or_recover_launch(
+            Version::new(0, 4, 1),
+            Some(&backup),
+            &mut state,
+            Some(&state_path),
+        )
+        .unwrap();
+        assert_eq!(outcome, RecoveryOutcome::None);
+        assert!(backup.exists());
+        assert_eq!(state.pending_install, Some(pending.clone()));
+
+        // 2. Copy-fallback backup (distinct inodes, identical bytes): truly interrupted before
+        //    swap -> removes backup and staged file, clears pending, reports Interrupted.
+        fs::write(&target, &old_same_len).unwrap();
+        fs::write(&backup, &old_same_len).unwrap();
+        fs::write(&staged, &new_same_len).unwrap();
+        let outcome = confirm_or_recover_launch(
+            Version::new(0, 4, 1),
+            Some(&target),
+            &mut state,
+            Some(&state_path),
+        )
+        .unwrap();
+        assert_eq!(
+            outcome,
+            RecoveryOutcome::Interrupted {
+                from: Version::new(0, 4, 1),
+                to: Version::new(0, 4, 2),
+            }
+        );
+        assert!(!backup.exists());
+        assert!(!staged.exists());
+        assert!(state.pending_install.is_none());
+        assert_eq!(fs::read(&target).unwrap(), old_same_len);
     }
 }

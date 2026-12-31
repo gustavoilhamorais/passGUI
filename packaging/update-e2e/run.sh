@@ -331,7 +331,11 @@ if sudo -n mount -t tmpfs -o "size=${IMG_MB}m,exec,uid=$(id -u),gid=$(id -g),mod
   SMALL_TMPFS="$WORK_DIR/small-tmpfs"
   echo "==> [Test] Mounted ${IMG_MB} MiB exec tmpfs for disk-full scenario"
 else
-  echo "==> [Test] NOTE: sudo mount -t tmpfs not permitted in this environment; disk-full tmpfs test will be skipped"
+  if ! command -v prlimit >/dev/null 2>&1; then
+    echo "error: mount -t tmpfs is not permitted and prlimit is not installed for the EFBIG fallback" >&2
+    exit 1
+  fi
+  echo "==> [Test] NOTE: sudo mount -t tmpfs not permitted in this environment; will run write-failure (EFBIG via prlimit --fsize) scenario instead"
 fi
 
 run_test_cmd() {

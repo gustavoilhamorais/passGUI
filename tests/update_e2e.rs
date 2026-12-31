@@ -146,6 +146,23 @@ impl EnvFixture {
             .unwrap_or_else(|e| panic!("spawn {}: {e}", path.display()))
     }
 
+    /// Spawns the AppImage with `SIGXFSZ` ignored (`trap '' XFSZ` before `exec`), so hitting a
+    /// lowered `RLIMIT_FSIZE` returns `EFBIG` to `write(2)` instead of terminating the process.
+    fn spawn_appimage_ignoring_sigxfsz(&self, path: &Path) -> Child {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            "trap '' XFSZ; exec \"$1\"",
+            "_",
+            &path.to_string_lossy(),
+        ]);
+        self.configure_cmd(&mut cmd);
+        cmd.stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn {} via sh: {e}", path.display()))
+    }
+
     fn wait_for_ipc(&self, child: &mut Child, timeout: Duration) -> Value {
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
@@ -267,6 +284,37 @@ fn staging_files_in(dir: &Path) -> Vec<String> {
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| n.contains(".staging."))
         .collect()
+}
+
+/// Returns `root_pid` plus all of its descendant PIDs by reading `/proc/<pid>/status` (`PPid:`).
+fn process_tree_pids(root_pid: u32) -> Vec<u32> {
+    let mut children_by_parent: std::collections::BTreeMap<u32, Vec<u32>> =
+        std::collections::BTreeMap::new();
+    if let Ok(entries) = fs::read_dir("/proc") {
+        for entry in entries.flatten() {
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            let Ok(status) = fs::read_to_string(entry.path().join("status")) else {
+                continue;
+            };
+            if let Some(ppid) = status.lines().find_map(|line| {
+                line.strip_prefix("PPid:")
+                    .and_then(|rest| rest.trim().parse::<u32>().ok())
+            }) {
+                children_by_parent.entry(ppid).or_default().push(pid);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![root_pid];
+    while let Some(pid) = stack.pop() {
+        out.push(pid);
+        if let Some(kids) = children_by_parent.get(&pid) {
+            stack.extend_from_slice(kids);
+        }
+    }
+    out
 }
 
 fn read_asset(assets: &Path, name: &str) -> Vec<u8> {
@@ -777,7 +825,7 @@ fn old_to_new_update_and_refusal_scenarios() {
     }
 
     // =========================================================================
-    // 5. DISK FULL (when run.sh mounted a small exec tmpfs)
+    // 5. DISK FULL (small exec tmpfs) OR WRITE FAILURE (EFBIG via prlimit)
     // =========================================================================
     if let Ok(tmpfs_str) = std::env::var("PASSGUI_E2E_SMALL_TMPFS")
         && !tmpfs_str.is_empty()
@@ -819,6 +867,96 @@ fn old_to_new_update_and_refusal_scenarios() {
         stop_cleanly(&env, &mut child);
         println!("    PASS: disk-full failed cleanly with no partial file");
     } else {
-        println!("==> [E2E] 5. Disk full skipped (PASSGUI_E2E_SMALL_TMPFS not mounted)");
+        println!("==> [E2E] 5. Write failure (EFBIG via prlimit --fsize; no small tmpfs mounted)");
+        let env = EnvFixture::create();
+        let target_img = env.appimage_path();
+        let app_dir = target_img.parent().unwrap();
+        fs::copy(&img_041, &target_img).unwrap();
+        fs::set_permissions(&target_img, fs::Permissions::from_mode(0o755)).unwrap();
+
+        srv.clear_routes();
+        srv.serve_release(
+            "v0.4.2",
+            read_asset(&assets, "valid_042.json"),
+            read_asset(&assets, "valid_042.json.sig"),
+            "passGUI-0.4.2-x86_64.AppImage",
+            bytes_042.clone(),
+        );
+
+        let mut child = env.spawn_appimage_ignoring_sigxfsz(&target_img);
+        assert_eq!(
+            env.wait_for_ipc(&mut child, Duration::from_secs(30))["version"],
+            "0.4.1"
+        );
+
+        // Lower RLIMIT_FSIZE on every process in the AppImage's tree to well under the image
+        // size (1 MiB, still large enough for updates.json) once extraction and IPC startup are
+        // complete.
+        let fsize_limit = (bytes_042.len() / 16).clamp(256 * 1024, 1024 * 1024);
+        assert!(
+            fsize_limit < bytes_042.len(),
+            "fsize limit {fsize_limit} must be smaller than image ({})",
+            bytes_042.len()
+        );
+        let pids = process_tree_pids(child.id());
+        assert!(
+            !pids.is_empty(),
+            "expected at least one process in AppImage tree"
+        );
+        let mut applied_to_passgui = false;
+        let mut applied_count = 0usize;
+        for pid in &pids {
+            let comm = fs::read_to_string(format!("/proc/{pid}/comm"))
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let out = Command::new("prlimit")
+                .args(["--pid", &pid.to_string(), &format!("--fsize={fsize_limit}")])
+                .output()
+                .expect("run prlimit");
+            if out.status.success() {
+                applied_count += 1;
+                if comm == "passgui" {
+                    applied_to_passgui = true;
+                }
+            } else {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                // Short-lived helper subprocesses (e.g. gpg/pass) may exit between /proc scan
+                // and prlimit; any other error or failure on passgui itself is fatal.
+                assert!(
+                    comm != "passgui" && stderr.contains("No such process"),
+                    "prlimit --pid {pid} ({comm}) --fsize={fsize_limit} failed: {stderr}"
+                );
+            }
+        }
+        assert!(
+            applied_to_passgui && applied_count >= 1,
+            "prlimit must apply to the running passgui process (tree={pids:?}, applied={applied_count})"
+        );
+
+        env.update_action("check");
+        let s = env.poll_update_state(Duration::from_secs(10), |v| v["state"] != "checking");
+        assert_eq!(s["state"], "available", "expected available, got {s}");
+        env.update_action("download");
+        let s = env.poll_update_state(Duration::from_secs(30), |v| {
+            v["state"] == "failed" || v["state"] == "ready"
+        });
+        assert_eq!(
+            s["state"], "failed",
+            "write failure (EFBIG) download must end in failed: {s}"
+        );
+        assert!(
+            staging_files_in(app_dir).is_empty(),
+            "write failure (EFBIG) must leave no staging file"
+        );
+        assert_eq!(
+            sha256_file(&target_img),
+            sha_041,
+            "write failure (EFBIG) must leave AppImage byte-identical"
+        );
+        stop_cleanly(&env, &mut child);
+        println!(
+            "    PASS: write failure (EFBIG) failed cleanly with no staging file and intact image"
+        );
     }
 }
