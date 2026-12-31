@@ -317,6 +317,7 @@ fn is_headless_invocation() -> bool {
 }
 
 fn on_close(s: &mut AppState, tx: &mut Tx) {
+    s.cancel_update_before_lock();
     if s.config.lock_on_close {
         s.lock_vault(Some(tx));
     }
@@ -703,6 +704,9 @@ fn main() {
                     let last_ref = last_tray_state.clone();
                     timer_handle.update(move |s, tx| {
                         let _ = s.drain_worker(Some(tx));
+                        if serving && !s.update.launch_confirmed {
+                            s.confirm_update_launch();
+                        }
                         if s.needs_periodic_tick() {
                             s.tick(tx);
                         }

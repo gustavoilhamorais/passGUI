@@ -749,6 +749,7 @@ impl AppState {
         for resp in responses {
             self.apply_response(resp, tx.as_deref_mut());
         }
+        self.advance_pending_install(tx);
         true
     }
 
@@ -912,24 +913,29 @@ impl AppState {
                     Err(e) => self.set_toast(format!("git {op} failed: {e}"), true),
                 }
             }
-            // No lock screen over the Orkestia Vault's screen to say it.
-            WorkerResponse::GpgLocked { result: Ok(()) } if self.is_orkestia() => {
-                self.set_toast("Password store locked and GPG cache cleared", false)
+            WorkerResponse::GpgLocked { result } => {
+                if self.on_gpg_locked_for_update(tx) {
+                    return;
+                }
+                if self.is_orkestia() && result.is_ok() {
+                    self.set_toast("Password store locked and GPG cache cleared", false);
+                    return;
+                }
+                match (result, self.unlock.mode) {
+                    // The lock screen says it.
+                    (Ok(()), UnlockMode::Passphrase) => {}
+                    (Ok(()), UnlockMode::Keyring) => self.set_toast(
+                        if cfg!(target_os = "macos") {
+                            "Locked; Touch ID unlocks it on the next decrypt"
+                        } else {
+                            "Locked, but your desktop keyring will unlock it on the next decrypt"
+                        },
+                        false,
+                    ),
+                    (Ok(()), _) => self.set_toast("Vault locked and GPG cache cleared", false),
+                    (Err(e), _) => self.set_toast(format!("Vault locked (gpg-agent: {e})"), false),
+                }
             }
-            WorkerResponse::GpgLocked { result } => match (result, self.unlock.mode) {
-                // The lock screen says it.
-                (Ok(()), UnlockMode::Passphrase) => {}
-                (Ok(()), UnlockMode::Keyring) => self.set_toast(
-                    if cfg!(target_os = "macos") {
-                        "Locked; Touch ID unlocks it on the next decrypt"
-                    } else {
-                        "Locked, but your desktop keyring will unlock it on the next decrypt"
-                    },
-                    false,
-                ),
-                (Ok(()), _) => self.set_toast("Vault locked and GPG cache cleared", false),
-                (Err(e), _) => self.set_toast(format!("Vault locked (gpg-agent: {e})"), false),
-            },
             WorkerResponse::UnlockChecked(status) => {
                 self.unlock = status;
                 if std::mem::take(&mut self.lock_on_check)
@@ -1155,6 +1161,7 @@ impl AppState {
         if self.maybe_start_daily_update_check(crate::update::worker::now_unix()) {
             changed = true;
         }
+        self.advance_pending_install(Some(tx));
         if let Some(toast) = &self.toast
             && Instant::now() >= toast.expires_at
         {

@@ -3,10 +3,14 @@
 use crate::update::fetch::{
     Endpoint, FetchError, FetchedManifest, download_verified_artifact, fetch_verified_manifest,
 };
+use crate::update::install::{
+    LaunchedAppImage, RecoveryOutcome, SwapPlan, check_install_dir, confirm_or_recover_launch,
+    execute_appimage_swap,
+};
 use crate::update::manifest::{
     Artifact, BrowserKind, Decision, Target, VerifiedManifest, evaluate_manifest,
 };
-use crate::update::package::Package;
+use crate::update::package::{Package, current_uid};
 use crate::update::state::UpdateState;
 use crate::update::trust::{Trust, UnavailableReason};
 use crate::update::version::Version;
@@ -216,6 +220,14 @@ pub struct AppUpdate {
     pub persisted: UpdateState,
     pub state_error: Option<String>,
     pub cancel: Arc<AtomicBool>,
+    /// Verified AppImage identity recorded at launch (if running from our own AppImage).
+    pub launched_appimage: Option<LaunchedAppImage>,
+    /// Explanation when running an AppImage build that cannot self-replace.
+    pub appimage_reason: Option<String>,
+    /// Whether the user asked to install immediately once the download finishes.
+    pub install_after_download: bool,
+    /// Post-launch confirmation/recovery has run after the socket started listening.
+    pub launch_confirmed: bool,
 }
 
 impl AppUpdate {
@@ -243,6 +255,15 @@ impl AppUpdate {
             (Ok(_), None) => UpdateStatus::Idle,
         };
 
+        let (launched_appimage, appimage_reason) = if package == Package::AppImage {
+            match LaunchedAppImage::capture() {
+                Ok(img) => (Some(img), None),
+                Err(why) => (None, Some(why)),
+            }
+        } else {
+            (None, None)
+        };
+
         Self {
             status,
             package,
@@ -253,6 +274,10 @@ impl AppUpdate {
             persisted,
             state_error,
             cancel: Arc::new(AtomicBool::new(false)),
+            launched_appimage,
+            appimage_reason,
+            install_after_download: false,
+            launch_confirmed: false,
         }
     }
 
@@ -287,6 +312,70 @@ impl AppUpdate {
             return false;
         }
         self.persisted.later_version != Some(avail.manifest.version)
+    }
+
+    /// True once the install has entered Step 3 (locking vault / swapping), where browser
+    /// requests must receive `busy` and cancellation is no longer possible.
+    pub fn is_locked_for_install(&self) -> bool {
+        matches!(
+            self.status,
+            UpdateStatus::Installing {
+                phase: InstallPhase::LockingVault | InstallPhase::Swapping,
+                ..
+            }
+        )
+    }
+
+    /// Validates that an AppImage self-update can stage into the running image's directory.
+    pub fn appimage_staging_dir(&self) -> Result<(PathBuf, String), String> {
+        let img = self.launched_appimage.as_ref().ok_or_else(|| {
+            self.appimage_reason.clone().unwrap_or_else(|| {
+                "This build is not running from a replaceable AppImage. Download the new version \
+                 from the releases page."
+                    .to_owned()
+            })
+        })?;
+        let dir = img.parent_dir()?.to_path_buf();
+        let uid = current_uid().ok();
+        check_install_dir(&dir, uid)?;
+        let prefix = img.file_name_str()?;
+        Ok((dir, prefix))
+    }
+
+    /// Prepares a download request for the currently available app artifact.
+    pub fn begin_app_download(
+        &mut self,
+        purpose: DownloadPurpose,
+        staging_dir: PathBuf,
+        staging_prefix: String,
+    ) -> Result<UpdateRequest, String> {
+        let avail = self
+            .status
+            .available()
+            .cloned()
+            .ok_or_else(|| "No update is currently available.".to_owned())?;
+        let artifact = avail.artifact.clone().ok_or_else(|| {
+            "This release has no downloadable package for your platform.".to_owned()
+        })?;
+        let endpoint = self.endpoint.as_ref().cloned().map_err(|e| e.to_string())?;
+        let total = artifact.size;
+
+        self.cancel = Arc::new(AtomicBool::new(false));
+        self.status = UpdateStatus::Downloading {
+            update: avail.clone(),
+            purpose,
+            downloaded: 0,
+            total,
+        };
+        Ok(UpdateRequest::Download {
+            purpose,
+            endpoint,
+            tag: avail.tag,
+            artifact,
+            staging_dir,
+            staging_prefix,
+            cancel: self.cancel.clone(),
+        })
     }
 
     /// Prepares a check request if allowed (has key, no corrupt state, not already busy).
@@ -361,12 +450,7 @@ impl AppUpdate {
         };
 
         let floor = self.persisted.floor(&self.target);
-        match evaluate_manifest(
-            fetched.manifest,
-            &self.target,
-            Some(self.installed),
-            floor,
-        ) {
+        match evaluate_manifest(fetched.manifest, &self.target, Some(self.installed), floor) {
             Err(err) => {
                 save_err(&mut self.persisted);
                 self.status = UpdateStatus::Failed {
@@ -540,7 +624,7 @@ impl crate::app_state::AppState {
     }
 
     /// Handles a response from the update worker lane.
-    pub fn apply_update(&mut self, resp: UpdateResponse, _tx: Option<&mut rune::Tx>) {
+    pub fn apply_update(&mut self, resp: UpdateResponse, tx: Option<&mut rune::Tx>) {
         match resp {
             UpdateResponse::CheckDone {
                 result,
@@ -566,11 +650,12 @@ impl crate::app_state::AppState {
                     *t = total;
                 }
             }
-            UpdateResponse::DownloadDone { purpose: _, result } => {
+            UpdateResponse::DownloadDone { purpose, result } => {
                 let prev = match &self.update.status {
                     UpdateStatus::Downloading { update, .. } => Some(update.clone()),
                     _ => self.update.status.available().cloned(),
                 };
+                let auto_install = std::mem::take(&mut self.update.install_after_download);
                 match result {
                     Ok(staged_path) => {
                         if let Some(update) = prev {
@@ -578,6 +663,9 @@ impl crate::app_state::AppState {
                                 update,
                                 staged_path,
                             };
+                            if auto_install && purpose == DownloadPurpose::AppImage {
+                                self.begin_install_ready_update(tx);
+                            }
                         }
                     }
                     Err(FetchError::Cancelled) => {
@@ -593,6 +681,247 @@ impl crate::app_state::AppState {
                         };
                     }
                 }
+            }
+        }
+    }
+
+    /// Starts downloading the available AppImage update (without installing yet).
+    pub fn download_appimage_update(&mut self) {
+        self.update.install_after_download = false;
+        let (dir, prefix) = match self.update.appimage_staging_dir() {
+            Ok(v) => v,
+            Err(why) => {
+                let avail = self.update.status.available().cloned();
+                self.update.status = UpdateStatus::Failed {
+                    reason: why,
+                    available: avail,
+                };
+                return;
+            }
+        };
+        match self
+            .update
+            .begin_app_download(DownloadPurpose::AppImage, dir, prefix)
+        {
+            Ok(req) => self.request(crate::worker::WorkerRequest::Update(req)),
+            Err(why) => {
+                let avail = self.update.status.available().cloned();
+                self.update.status = UpdateStatus::Failed {
+                    reason: why,
+                    available: avail,
+                };
+            }
+        }
+    }
+
+    /// Primary "Install and quit" action for AppImage updates.
+    ///
+    /// - If `Available`: downloads into a hidden sibling file first, then proceeds to install.
+    /// - If `Ready`: immediately enters Step 2 (`WaitingForIdle`).
+    pub fn install_appimage_update(&mut self, tx: Option<&mut rune::Tx>) {
+        match &self.update.status {
+            UpdateStatus::Ready { .. } => self.begin_install_ready_update(tx),
+            UpdateStatus::Available(_)
+            | UpdateStatus::Failed {
+                available: Some(_), ..
+            } => {
+                self.update.install_after_download = true;
+                let (dir, prefix) = match self.update.appimage_staging_dir() {
+                    Ok(v) => v,
+                    Err(why) => {
+                        self.update.install_after_download = false;
+                        let avail = self.update.status.available().cloned();
+                        self.update.status = UpdateStatus::Failed {
+                            reason: why,
+                            available: avail,
+                        };
+                        return;
+                    }
+                };
+                match self
+                    .update
+                    .begin_app_download(DownloadPurpose::AppImage, dir, prefix)
+                {
+                    Ok(req) => self.request(crate::worker::WorkerRequest::Update(req)),
+                    Err(why) => {
+                        self.update.install_after_download = false;
+                        let avail = self.update.status.available().cloned();
+                        self.update.status = UpdateStatus::Failed {
+                            reason: why,
+                            available: avail,
+                        };
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Enters Step 2 (`WaitingForIdle`) for an already-staged `Ready` update.
+    pub fn begin_install_ready_update(&mut self, tx: Option<&mut rune::Tx>) {
+        let (update, staged_path) = match &self.update.status {
+            UpdateStatus::Ready {
+                update,
+                staged_path,
+            } => (update.clone(), staged_path.clone()),
+            _ => return,
+        };
+        self.update.status = UpdateStatus::Installing {
+            update,
+            staged_path,
+            phase: InstallPhase::WaitingForIdle,
+        };
+        self.advance_pending_install(tx);
+    }
+
+    /// Whether passGUI is idle enough to begin locking and swapping the AppImage (Step 2).
+    pub fn is_idle_for_update_install(&self) -> bool {
+        self.in_flight_requests() == 0
+            && self.passkey_prompt.is_none()
+            && self.passkey_job.is_none()
+    }
+
+    /// Advances Step 2 (`WaitingForIdle`) -> Step 3 (`LockingVault`) once idle.
+    pub fn advance_pending_install(&mut self, tx: Option<&mut rune::Tx>) {
+        let ready_to_lock = matches!(
+            self.update.status,
+            UpdateStatus::Installing {
+                phase: InstallPhase::WaitingForIdle,
+                ..
+            }
+        ) && self.is_idle_for_update_install();
+        if !ready_to_lock {
+            return;
+        }
+        if let UpdateStatus::Installing { phase, .. } = &mut self.update.status {
+            *phase = InstallPhase::LockingVault;
+        }
+        // Step 3: lock vault, clear secret clipboard, and wait for `GpgLocked`.
+        self.lock_vault(tx);
+    }
+
+    /// Called from `apply_response(WorkerResponse::GpgLocked)` to run Steps 4–8 after the vault
+    /// is locked and clipboard cleared.
+    pub(crate) fn on_gpg_locked_for_update(&mut self, tx: Option<&mut rune::Tx>) -> bool {
+        let (update, staged_path) = match &self.update.status {
+            UpdateStatus::Installing {
+                update,
+                staged_path,
+                phase: InstallPhase::LockingVault,
+            } => (update.clone(), staged_path.clone()),
+            _ => return false,
+        };
+        if let UpdateStatus::Installing { phase, .. } = &mut self.update.status {
+            *phase = InstallPhase::Swapping;
+        }
+
+        let Some(launched) = self.update.launched_appimage.clone() else {
+            let _ = std::fs::remove_file(&staged_path);
+            self.update.status = UpdateStatus::Failed {
+                reason: "Not running from a replaceable AppImage.".into(),
+                available: Some(update),
+            };
+            return true;
+        };
+        let Some(artifact) = update.artifact.clone() else {
+            let _ = std::fs::remove_file(&staged_path);
+            self.update.status = UpdateStatus::Failed {
+                reason: "No AppImage artifact in manifest.".into(),
+                available: Some(update),
+            };
+            return true;
+        };
+
+        let state_path = self.config_dir.as_deref().map(UpdateState::path_in);
+        let uid = current_uid().ok();
+        let res = execute_appimage_swap(SwapPlan {
+            launched: &launched,
+            staged_path: &staged_path,
+            expected_size: artifact.size,
+            expected_sha256: artifact.sha256,
+            from_version: self.update.installed,
+            to_version: update.manifest.version,
+            state_path: state_path.as_deref(),
+            state: &mut self.update.persisted,
+            expected_uid: uid,
+        });
+
+        match res {
+            Ok(_pending) => {
+                // Step 8: quit cleanly.
+                if let Some(tx) = tx {
+                    tx.quit();
+                }
+            }
+            Err(reason) => {
+                self.update.status = UpdateStatus::Failed {
+                    reason,
+                    available: Some(update),
+                };
+            }
+        }
+        true
+    }
+
+    /// Cancels an active download or pre-lock install (closing the window or update dialog before
+    /// Step 3 cancels; closing to tray or ordinary quit never installs).
+    pub fn cancel_update_before_lock(&mut self) {
+        self.update.install_after_download = false;
+        match &self.update.status {
+            UpdateStatus::Downloading { update, .. } => {
+                self.update.cancel_active();
+                self.update.status = UpdateStatus::Available(update.clone());
+            }
+            UpdateStatus::Installing {
+                update,
+                staged_path,
+                phase: InstallPhase::WaitingForIdle,
+            } => {
+                let _ = std::fs::remove_file(staged_path);
+                self.update.status = UpdateStatus::Available(update.clone());
+            }
+            _ => {}
+        }
+    }
+
+    /// Runs once after the IPC socket is listening and the first tick executes: confirms a
+    /// completed swap (removing `.previous`) or recovers from an interrupted install.
+    pub fn confirm_update_launch(&mut self) {
+        if self.update.launch_confirmed {
+            return;
+        }
+        self.update.launch_confirmed = true;
+        let running_path = self
+            .update
+            .launched_appimage
+            .as_ref()
+            .map(|l| l.path.as_path());
+        let state_path = self.config_dir.as_deref().map(UpdateState::path_in);
+        match confirm_or_recover_launch(
+            self.update.installed,
+            running_path,
+            &mut self.update.persisted,
+            state_path.as_deref(),
+        ) {
+            Ok(RecoveryOutcome::Confirmed { version }) => {
+                self.set_toast(format!("Updated passGUI to {version}"), false);
+            }
+            Ok(RecoveryOutcome::Interrupted { to, .. }) => {
+                self.update.status = UpdateStatus::Failed {
+                    reason: format!(
+                        "The previous update to {to} was interrupted and cleaned up. You can \
+                         retry from Settings."
+                    ),
+                    available: None,
+                };
+                self.set_toast(format!("Previous update to {to} was interrupted"), true);
+            }
+            Ok(RecoveryOutcome::None) => {}
+            Err(e) => {
+                self.update.status = UpdateStatus::Failed {
+                    reason: e,
+                    available: None,
+                };
             }
         }
     }
@@ -747,5 +1076,217 @@ mod tests {
             up.begin_check(1_800_000_001).is_none(),
             "must not start a second check while one is running"
         );
+    }
+
+    #[test]
+    fn install_waits_for_idle_locks_vault_and_clears_clipboard_before_swap() {
+        use crate::app_state::AppState;
+        use crate::browser::protocol::{Envelope, Outbox};
+        use crate::browser::requests::PasskeyPrompt;
+        use crate::update::manifest::{Artifact, ArtifactKind, VerifiedManifest};
+        use crate::update::package::APPIMAGE_MAGIC;
+        use crate::vault::PassBackend;
+        use sha2::{Digest, Sha256};
+        use std::sync::mpsc;
+
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let make_img = |label: &[u8]| {
+            let mut b = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
+            b.extend_from_slice(APPIMAGE_MAGIC);
+            b.extend_from_slice(label);
+            b
+        };
+        let old_bytes = make_img(b"0.4.1");
+        let new_bytes = make_img(b"0.4.2-new");
+        let img_path = dir.path().join("passGUI.AppImage");
+        let staged_path = dir.path().join(".passGUI.AppImage.staging.1.0");
+        std::fs::write(&img_path, &old_bytes).unwrap();
+        std::fs::write(&staged_path, &new_bytes).unwrap();
+
+        let digest: [u8; 32] = Sha256::digest(&new_bytes).into();
+        let artifact = Artifact {
+            kind: ArtifactKind::AppImage,
+            os: Some("linux".into()),
+            arch: Some("x86_64".into()),
+            browser: None,
+            file: "passGUI-0.4.2-x86_64.AppImage".into(),
+            size: new_bytes.len() as u64,
+            sha256: digest,
+            sha256_hex: String::new(),
+        };
+        let available = AvailableUpdate {
+            tag: "v0.4.2".into(),
+            manifest: VerifiedManifest {
+                schema: 1,
+                product: "passgui".into(),
+                version: Version::new(0, 4, 2),
+                commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                expires: 1_900_000_000,
+                artifacts: vec![artifact.clone()],
+            },
+            artifact: Some(artifact),
+            extensions: Vec::new(),
+        };
+
+        let mut state = AppState::new(
+            PassBackend::new(dir.path().join("store"), None),
+            None,
+            Some(dir.path().to_path_buf()),
+        );
+        state.update.package = Package::AppImage;
+        state.update.installed = Version::new(0, 4, 1);
+        state.update.launched_appimage =
+            Some(LaunchedAppImage::from_path(img_path.clone()).unwrap());
+        state.update.status = UpdateStatus::Ready {
+            update: available.clone(),
+            staged_path: staged_path.clone(),
+        };
+        state.active_entry = Some(crate::pass_format::ParsedEntry::parse("secret\n"));
+
+        // 1. Passkey prompt delays install in WaitingForIdle.
+        state.passkey_prompt = Some(PasskeyPrompt::demo_sign_in());
+        state.begin_install_ready_update(None);
+        assert!(matches!(
+            state.update.status,
+            UpdateStatus::Installing {
+                phase: InstallPhase::WaitingForIdle,
+                ..
+            }
+        ));
+        assert_eq!(std::fs::read(&img_path).unwrap(), old_bytes);
+
+        // 2. Passkey job (index rebuild) also delays install.
+        state.passkey_prompt = None;
+        state.passkey_job = Some("Rebuilding index…");
+        state.advance_pending_install(None);
+        assert!(matches!(
+            state.update.status,
+            UpdateStatus::Installing {
+                phase: InstallPhase::WaitingForIdle,
+                ..
+            }
+        ));
+        assert_eq!(std::fs::read(&img_path).unwrap(), old_bytes);
+
+        // 3. Closing window before Step 3 cancels the waiting install and leaves image intact.
+        state.cancel_update_before_lock();
+        assert!(matches!(state.update.status, UpdateStatus::Available(_)));
+        assert_eq!(std::fs::read(&img_path).unwrap(), old_bytes);
+
+        // 4. Browser IPC gets `busy` once LockingVault starts.
+        std::fs::write(&staged_path, &new_bytes).unwrap();
+        state.passkey_job = None;
+        state.update.status = UpdateStatus::Installing {
+            update: available.clone(),
+            staged_path: staged_path.clone(),
+            phase: InstallPhase::LockingVault,
+        };
+        let (tx, rx) = mpsc::channel();
+        let env: Envelope =
+            serde_json::from_str(r#"{"id":7,"type":"list_logins","url":"https://example.org"}"#)
+                .unwrap();
+        state.handle_browser_request(env, Outbox { conn: 1, tx });
+        let reply = rx.recv().unwrap();
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["error"], "busy");
+
+        // 5. Once idle, advance_pending_install locks the vault and completes the swap (sync mode).
+        state.update.status = UpdateStatus::Ready {
+            update: available,
+            staged_path: staged_path.clone(),
+        };
+        state.active_entry = Some(crate::pass_format::ParsedEntry::parse("secret\n"));
+        state.begin_install_ready_update(None);
+        assert!(
+            state.active_entry.is_none(),
+            "vault must be locked before swap"
+        );
+        assert!(state.clipboard_secret.is_none());
+        assert_eq!(std::fs::read(&img_path).unwrap(), new_bytes);
+        assert_eq!(
+            std::fs::read(img_path.with_file_name("passGUI.AppImage.previous")).unwrap(),
+            old_bytes
+        );
+    }
+
+    #[test]
+    fn ctrl_q_with_ready_update_does_not_install() {
+        use crate::app_state::AppState;
+        use crate::ui::view;
+        use crate::update::manifest::{Artifact, ArtifactKind, VerifiedManifest};
+        use crate::update::package::APPIMAGE_MAGIC;
+        use rune::{Env, Key, Runtime};
+        use sha2::{Digest, Sha256};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut old_bytes = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
+        old_bytes.extend_from_slice(APPIMAGE_MAGIC);
+        old_bytes.extend_from_slice(b"0.4.1");
+        let mut new_bytes = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
+        new_bytes.extend_from_slice(APPIMAGE_MAGIC);
+        new_bytes.extend_from_slice(b"0.4.2");
+
+        let img = dir.path().join("passGUI.AppImage");
+        let staged = dir.path().join(".passGUI.AppImage.staging.1.0");
+        std::fs::write(&img, &old_bytes).unwrap();
+        std::fs::write(&staged, &new_bytes).unwrap();
+
+        let digest: [u8; 32] = Sha256::digest(&new_bytes).into();
+        let artifact = Artifact {
+            kind: ArtifactKind::AppImage,
+            os: Some("linux".into()),
+            arch: Some("x86_64".into()),
+            browser: None,
+            file: "passGUI-0.4.2-x86_64.AppImage".into(),
+            size: new_bytes.len() as u64,
+            sha256: digest,
+            sha256_hex: String::new(),
+        };
+        let available = AvailableUpdate {
+            tag: "v0.4.2".into(),
+            manifest: VerifiedManifest {
+                schema: 1,
+                product: "passgui".into(),
+                version: Version::new(0, 4, 2),
+                commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                expires: 1_900_000_000,
+                artifacts: vec![artifact.clone()],
+            },
+            artifact: Some(artifact),
+            extensions: Vec::new(),
+        };
+
+        let mut state = AppState::demo(true);
+        state.update.package = Package::AppImage;
+        state.update.launched_appimage = Some(LaunchedAppImage::from_path(img.clone()).unwrap());
+        state.update.status = UpdateStatus::Ready {
+            update: available,
+            staged_path: staged,
+        };
+
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (1080.0, 680.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.on_key = Some(crate::ui::on_key);
+        rt.frame(0.0);
+        rt.key(Key::Command('q').into());
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            matches!(rt.state.update.status, UpdateStatus::Ready { .. }),
+            "ordinary Ctrl+Q must never trigger installation"
+        );
+        assert_eq!(std::fs::read(&img).unwrap(), old_bytes);
     }
 }

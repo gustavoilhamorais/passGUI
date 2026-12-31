@@ -159,6 +159,10 @@ impl AppState {
                 }
                 reply.ok(json!({}));
             }
+            _ if self.update.is_locked_for_install() => reply.err(
+                code::BUSY,
+                "passGUI is locking the vault to install an update.",
+            ),
             _ if !self.has_vault() => reply.err(code::NO_VAULT, "passGUI has no vault set up yet."),
             request => {
                 self.resync_entries();
