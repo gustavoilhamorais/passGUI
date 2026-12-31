@@ -7,8 +7,12 @@ use crate::update::package::Package;
 use crate::update::trust::Trust;
 use crate::update::version::Version;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fmt;
+use std::fs;
+use std::io::Read;
+use std::path::Path;
 
 pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 pub const SIGNATURE_BYTES: usize = 64;
@@ -526,6 +530,71 @@ pub fn verify_and_decide(
     evaluate_manifest(manifest, target, installed, floor)
 }
 
+/// Verifies a local release directory (`<dir>/update.json`, `<dir>/update.json.sig`, and every
+/// artifact listed in the manifest) using passGUI's own verification code (`--verify-release`).
+pub fn verify_release_dir(
+    dir: &Path,
+    trust: &Trust,
+    now_unix: u64,
+) -> Result<VerifiedManifest, String> {
+    let manifest_path = dir.join("update.json");
+    let sig_path = dir.join("update.json.sig");
+
+    let manifest_bytes = fs::read(&manifest_path)
+        .map_err(|e| format!("reading {}: {e}", manifest_path.display()))?;
+    let sig_bytes =
+        fs::read(&sig_path).map_err(|e| format!("reading {}: {e}", sig_path.display()))?;
+
+    let manifest =
+        verify_manifest(&manifest_bytes, &sig_bytes, trust, now_unix).map_err(|e| e.to_string())?;
+
+    if manifest.artifacts.is_empty() {
+        return Err("update.json lists no artifacts".into());
+    }
+
+    for art in &manifest.artifacts {
+        let path = dir.join(&art.file);
+        let meta = fs::symlink_metadata(&path)
+            .map_err(|e| format!("artifact {} missing: {e}", path.display()))?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(format!(
+                "artifact {} must be a regular file",
+                path.display()
+            ));
+        }
+        if meta.len() != art.size {
+            return Err(format!(
+                "artifact {} size mismatch: on disk {}, manifest {}",
+                art.file,
+                meta.len(),
+                art.size
+            ));
+        }
+        let mut f =
+            fs::File::open(&path).map_err(|e| format!("opening {}: {e}", path.display()))?;
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let n = f
+                .read(&mut buf)
+                .map_err(|e| format!("reading {}: {e}", path.display()))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        let actual: [u8; 32] = hasher.finalize().into();
+        if actual != art.sha256 {
+            return Err(format!(
+                "artifact {} SHA-256 mismatch against signed manifest",
+                art.file
+            ));
+        }
+    }
+
+    Ok(manifest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1001,5 +1070,52 @@ mod tests {
             verify_manifest(&b, &sign(&sk, &b), &trust, NOW),
             Err(ManifestError::InvalidArtifact(_))
         ));
+    }
+
+    #[test]
+    fn verify_release_dir_checks_signature_and_every_artifact_file() {
+        let (sk, trust) = gen_keypair();
+        let dir = tempfile::tempdir().unwrap();
+        let payload = b"fake-appimage-artifact-bytes";
+        let sha_hex = {
+            let d = Sha256::digest(payload);
+            let mut s = String::with_capacity(64);
+            for b in d {
+                use std::fmt::Write as _;
+                let _ = write!(&mut s, "{b:02x}");
+            }
+            s
+        };
+        let art_file = "passGUI-0.4.2-x86_64.AppImage";
+        fs::write(dir.path().join(art_file), payload).unwrap();
+
+        let doc = json!({
+            "schema": 1,
+            "product": "passgui",
+            "version": "0.4.2",
+            "commit": COMMIT,
+            "expires": EXPIRES,
+            "artifacts": [{
+                "kind": "appimage",
+                "os": "linux",
+                "arch": "x86_64",
+                "file": art_file,
+                "size": payload.len() as u64,
+                "sha256": sha_hex
+            }]
+        });
+        let manifest_bytes = serde_json::to_vec_pretty(&doc).unwrap();
+        let sig_bytes = sign(&sk, &manifest_bytes);
+        fs::write(dir.path().join("update.json"), &manifest_bytes).unwrap();
+        fs::write(dir.path().join("update.json.sig"), &sig_bytes).unwrap();
+
+        let verified = verify_release_dir(dir.path(), &trust, NOW).unwrap();
+        assert_eq!(verified.version, Version::new(0, 4, 2));
+
+        // Corrupt artifact byte -> refused
+        let mut bad = payload.to_vec();
+        bad[0] ^= 0x01;
+        fs::write(dir.path().join(art_file), &bad).unwrap();
+        assert!(verify_release_dir(dir.path(), &trust, NOW).is_err());
     }
 }

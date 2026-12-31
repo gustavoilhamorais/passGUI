@@ -117,6 +117,7 @@ struct Cli {
     browser_hosts: Option<bool>,
     flatpak_host: Option<FlatpakCmd>,
     build_info: bool,
+    verify_release: Option<PathBuf>,
 }
 
 fn parse_cli() -> Cli {
@@ -128,6 +129,7 @@ fn parse_cli() -> Cli {
     let mut browser_hosts: Option<bool> = None;
     let mut flatpak_host: Option<FlatpakCmd> = None;
     let mut build_info = false;
+    let mut verify_release: Option<PathBuf> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -154,6 +156,14 @@ fn parse_cli() -> Cli {
             "--install-browser-hosts" => browser_hosts = Some(true),
             "--uninstall-browser-hosts" => browser_hosts = Some(false),
             "--build-info" => build_info = true,
+            "--verify-release" => {
+                let Some(v) = args.get(i + 1).filter(|a| !a.starts_with('-')) else {
+                    eprintln!("passgui: --verify-release needs a directory path");
+                    std::process::exit(2);
+                };
+                verify_release = Some(PathBuf::from(v));
+                i += 1;
+            }
             "--install-flatpak-host" | "--uninstall-flatpak-host" => {
                 let flag = args[i].as_str();
                 let Some(v) = args.get(i + 1).filter(|a| !a.starts_with('-')) else {
@@ -183,6 +193,7 @@ fn parse_cli() -> Cli {
                      --uninstall-flatpak-host <APP_ID>\n                                   \
                      Surgically undo --install-flatpak-host\n  \
                      --build-info                     Print build and package identity as JSON\n  \
+                     --verify-release <DIR>           Verify update.json, update.json.sig, and artifacts in DIR\n  \
                      -h, --help                       Show this help message"
                 );
                 std::process::exit(0);
@@ -199,6 +210,7 @@ fn parse_cli() -> Cli {
         browser_hosts,
         flatpak_host,
         build_info,
+        verify_release,
     }
 }
 
@@ -332,6 +344,7 @@ fn main() {
         browser_hosts,
         flatpak_host,
         build_info,
+        verify_release,
     } = parse_cli();
 
     if build_info {
@@ -341,6 +354,33 @@ fn main() {
             serde_json::to_string_pretty(&info).expect("serialize build info")
         );
         return;
+    }
+
+    if let Some(dir) = verify_release {
+        let trust = match passgui::update::trust::Trust::active() {
+            Ok(t) => t,
+            Err(reason) => {
+                eprintln!("passgui: {reason}");
+                std::process::exit(1);
+            }
+        };
+        let now = passgui::update::worker::now_unix();
+        match passgui::update::manifest::verify_release_dir(&dir, &trust, now) {
+            Ok(m) => {
+                println!(
+                    "Verified passGUI {} ({} artifact(s), key {}, expires {})",
+                    m.version,
+                    m.artifacts.len(),
+                    trust.fingerprint(),
+                    m.expires
+                );
+                return;
+            }
+            Err(e) => {
+                eprintln!("passgui: release verification failed: {e}");
+                std::process::exit(1);
+            }
+        }
     }
 
     #[cfg(feature = "update-test")]
