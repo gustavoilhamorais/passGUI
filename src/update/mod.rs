@@ -3,6 +3,7 @@
 pub mod fetch;
 pub mod helpers;
 pub mod install;
+pub mod macos;
 pub mod manifest;
 pub mod package;
 pub mod state;
