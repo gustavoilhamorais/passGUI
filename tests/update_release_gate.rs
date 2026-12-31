@@ -62,3 +62,17 @@ fn plain_binary_contains_no_test_updater_markers_or_env_names() {
         );
     }
 }
+
+#[cfg(not(feature = "update-test"))]
+#[test]
+fn default_redirect_rule_refuses_loopback_and_http() {
+    let ep = passgui::update::fetch::Endpoint::active().expect("default GitHub endpoint");
+    for bad in [
+        "http://127.0.0.1:8765/releases/latest/download/update.json",
+        "https://127.0.0.1:8765/releases/latest/download/update.json",
+        "http://localhost:8765/releases/latest/download/update.json",
+        "http://github.com/gustavoilhamorais/passGUI/releases/latest/download/update.json",
+    ] {
+        assert!(ep.validate_url(bad).is_err(), "must refuse {bad}");
+    }
+}

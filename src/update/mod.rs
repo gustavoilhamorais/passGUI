@@ -1,5 +1,6 @@
 //! Automatic update support (ADR 0001).
 
+pub mod fetch;
 pub mod manifest;
 pub mod package;
 pub mod state;
