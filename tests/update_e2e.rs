@@ -889,12 +889,16 @@ fn old_to_new_update_and_refusal_scenarios() {
             "0.4.1"
         );
 
-        // Lower RLIMIT_FSIZE on every process in the AppImage's tree to well under the image
-        // size (1 MiB, still large enough for updates.json) once extraction and IPC startup are
-        // complete.
-        let fsize_limit = (bytes_042.len() / 16).clamp(256 * 1024, 1024 * 1024);
+        // Run check first with no RLIMIT_FSIZE so UI framebuffers and updates.json are unaffected.
+        env.update_action("check");
+        let s = env.poll_update_state(Duration::from_secs(10), |v| v["state"] != "checking");
+        assert_eq!(s["state"], "available", "expected available, got {s}");
+
+        // Lower RLIMIT_FSIZE on every process in the AppImage's tree to half the image size
+        // (~8 MiB: above any ~3-4 MiB memfd/shm framebuffer, well below the ~16 MiB image).
+        let fsize_limit = bytes_042.len() / 2;
         assert!(
-            fsize_limit < bytes_042.len(),
+            fsize_limit > 0 && fsize_limit < bytes_042.len(),
             "fsize limit {fsize_limit} must be smaller than image ({})",
             bytes_042.len()
         );
@@ -934,9 +938,6 @@ fn old_to_new_update_and_refusal_scenarios() {
             "prlimit must apply to the running passgui process (tree={pids:?}, applied={applied_count})"
         );
 
-        env.update_action("check");
-        let s = env.poll_update_state(Duration::from_secs(10), |v| v["state"] != "checking");
-        assert_eq!(s["state"], "available", "expected available, got {s}");
         env.update_action("download");
         let s = env.poll_update_state(Duration::from_secs(30), |v| {
             v["state"] == "failed" || v["state"] == "ready"
@@ -944,6 +945,13 @@ fn old_to_new_update_and_refusal_scenarios() {
         assert_eq!(
             s["state"], "failed",
             "write failure (EFBIG) download must end in failed: {s}"
+        );
+        let reason = s["reason"].as_str().unwrap_or("");
+        assert!(
+            reason.starts_with("File error while staging update:")
+                && (reason.contains("os error 27")
+                    || reason.to_ascii_lowercase().contains("too large")),
+            "expected staging file write error (EFBIG), got reason={reason:?} (full={s})"
         );
         assert!(
             staging_files_in(app_dir).is_empty(),
@@ -956,7 +964,7 @@ fn old_to_new_update_and_refusal_scenarios() {
         );
         stop_cleanly(&env, &mut child);
         println!(
-            "    PASS: write failure (EFBIG) failed cleanly with no staging file and intact image"
+            "    PASS: write failure (EFBIG) failed cleanly with no staging file and intact image ({reason})"
         );
     }
 }
