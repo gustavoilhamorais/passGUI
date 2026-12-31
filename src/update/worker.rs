@@ -1,7 +1,11 @@
 //! Update worker lane, state machine, and daily check schedule.
 
+use crate::browser::{flatpak, hosts};
 use crate::update::fetch::{
     Endpoint, FetchError, FetchedManifest, download_verified_artifact, fetch_verified_manifest,
+};
+use crate::update::helpers::{
+    cleanup_installed_debs, refresh_helpers_if_needed, updates_download_dir,
 };
 use crate::update::install::{
     LaunchedAppImage, RecoveryOutcome, SwapPlan, check_install_dir, confirm_or_recover_launch,
@@ -658,13 +662,76 @@ impl crate::app_state::AppState {
                 let auto_install = std::mem::take(&mut self.update.install_after_download);
                 match result {
                     Ok(staged_path) => {
-                        if let Some(update) = prev {
-                            self.update.status = UpdateStatus::Ready {
-                                update,
-                                staged_path,
-                            };
-                            if auto_install && purpose == DownloadPurpose::AppImage {
-                                self.begin_install_ready_update(tx);
+                        if let Some(mut update) = prev {
+                            match purpose {
+                                DownloadPurpose::AppImage | DownloadPurpose::Dmg => {
+                                    self.update.status = UpdateStatus::Ready {
+                                        update,
+                                        staged_path,
+                                    };
+                                    if auto_install && purpose == DownloadPurpose::AppImage {
+                                        self.begin_install_ready_update(tx);
+                                    }
+                                }
+                                DownloadPurpose::Deb => {
+                                    let final_path = match update.artifact.as_ref() {
+                                        Some(art) => {
+                                            let dest = staged_path.with_file_name(&art.file);
+                                            if let Err(e) = std::fs::rename(&staged_path, &dest) {
+                                                let _ = std::fs::remove_file(&staged_path);
+                                                self.update.status = UpdateStatus::Failed {
+                                                    reason: format!(
+                                                        "saving {}: {e}",
+                                                        dest.display()
+                                                    ),
+                                                    available: Some(update),
+                                                };
+                                                return;
+                                            }
+                                            dest
+                                        }
+                                        None => staged_path,
+                                    };
+                                    self.update.status = UpdateStatus::Ready {
+                                        update,
+                                        staged_path: final_path,
+                                    };
+                                }
+                                DownloadPurpose::Extension(browser) => {
+                                    if let Some(ext) =
+                                        update.extensions.iter_mut().find(|e| e.browser == browser)
+                                    {
+                                        let dest = staged_path.with_file_name(&ext.artifact.file);
+                                        if let Err(e) = std::fs::rename(&staged_path, &dest) {
+                                            let _ = std::fs::remove_file(&staged_path);
+                                            self.update.status = UpdateStatus::Failed {
+                                                reason: format!("saving {}: {e}", dest.display()),
+                                                available: Some(update),
+                                            };
+                                            return;
+                                        }
+                                        ext.saved_path = Some(dest.clone());
+                                        let target = Target::Extension { browser };
+                                        self.update
+                                            .persisted
+                                            .raise_floor(&target, update.manifest.version);
+                                        if let Some(dir) = self.config_dir.as_deref() {
+                                            let _ = self
+                                                .update
+                                                .persisted
+                                                .save_to(&UpdateState::path_in(dir));
+                                        }
+                                        self.set_toast(
+                                            format!(
+                                                "Saved verified {} extension to {}",
+                                                browser.as_str(),
+                                                dest.display()
+                                            ),
+                                            false,
+                                        );
+                                    }
+                                    self.update.status = UpdateStatus::Available(update);
+                                }
                             }
                         }
                     }
@@ -683,6 +750,128 @@ impl crate::app_state::AppState {
                 }
             }
         }
+    }
+
+    /// Records an extension's `hello` handshake version and browser in `updates.json`.
+    pub fn record_extension_hello(&mut self, version: Option<&str>, browser: Option<&str>) {
+        let parsed = version.and_then(|v| v.parse::<Version>().ok());
+        let key = match browser {
+            Some("chromium") => "chromium",
+            Some("firefox") => "firefox",
+            _ => "unknown",
+        };
+        if self.update.persisted.record_extension(key, parsed)
+            && let Some(dir) = self.config_dir.as_deref()
+        {
+            let _ = self.update.persisted.save_to(&UpdateState::path_in(dir));
+        }
+    }
+
+    /// Downloads the verified `.deb` package into `$XDG_DATA_HOME/passgui/updates/` (mode 0700).
+    /// Never runs `apt` or elevates.
+    pub fn download_deb_update(&mut self) {
+        self.update.install_after_download = false;
+        let home = match hosts::home_dir() {
+            Some(h) => h,
+            None => {
+                let avail = self.update.status.available().cloned();
+                self.update.status = UpdateStatus::Failed {
+                    reason: "$HOME isn't set".into(),
+                    available: avail,
+                };
+                return;
+            }
+        };
+        let dir = match updates_download_dir(&home) {
+            Ok(d) => d,
+            Err(why) => {
+                let avail = self.update.status.available().cloned();
+                self.update.status = UpdateStatus::Failed {
+                    reason: why,
+                    available: avail,
+                };
+                return;
+            }
+        };
+        match self
+            .update
+            .begin_app_download(DownloadPurpose::Deb, dir, "passgui.deb".into())
+        {
+            Ok(req) => self.request(crate::worker::WorkerRequest::Update(req)),
+            Err(why) => {
+                let avail = self.update.status.available().cloned();
+                self.update.status = UpdateStatus::Failed {
+                    reason: why,
+                    available: avail,
+                };
+            }
+        }
+    }
+
+    /// Downloads the verified browser extension ZIP into `$XDG_DATA_HOME/passgui/updates/`
+    /// without extracting it.
+    pub fn download_extension_update(&mut self, browser: BrowserKind) {
+        let Some(avail) = self.update.status.available().cloned() else {
+            return;
+        };
+        let Some(ext) = avail
+            .extensions
+            .iter()
+            .find(|e| e.browser == browser)
+            .cloned()
+        else {
+            return;
+        };
+        let home = match hosts::home_dir() {
+            Some(h) => h,
+            None => {
+                self.update.status = UpdateStatus::Failed {
+                    reason: "$HOME isn't set".into(),
+                    available: Some(avail),
+                };
+                return;
+            }
+        };
+        let dir = match updates_download_dir(&home) {
+            Ok(d) => d,
+            Err(why) => {
+                self.update.status = UpdateStatus::Failed {
+                    reason: why,
+                    available: Some(avail),
+                };
+                return;
+            }
+        };
+        let endpoint = match self.update.endpoint.as_ref() {
+            Ok(ep) => ep.clone(),
+            Err(e) => {
+                self.update.status = UpdateStatus::Failed {
+                    reason: e.to_string(),
+                    available: Some(avail),
+                };
+                return;
+            }
+        };
+        let purpose = DownloadPurpose::Extension(browser);
+        let total = ext.artifact.size;
+        self.update.cancel = Arc::new(AtomicBool::new(false));
+        self.update.status = UpdateStatus::Downloading {
+            update: avail.clone(),
+            purpose,
+            downloaded: 0,
+            total,
+        };
+        self.request(crate::worker::WorkerRequest::Update(
+            UpdateRequest::Download {
+                purpose,
+                endpoint,
+                tag: avail.tag,
+                artifact: ext.artifact,
+                staging_dir: dir,
+                staging_prefix: format!("extension-{}", browser.as_str()),
+                cancel: self.update.cancel.clone(),
+            },
+        ));
     }
 
     /// Starts downloading the available AppImage update (without installing yet).
@@ -922,6 +1111,36 @@ impl crate::app_state::AppState {
                     reason: e,
                     available: None,
                 };
+            }
+        }
+
+        // Refresh installed native helpers (host, launcher, Flatpak relay) and clean up old .debs.
+        if let Some(home) = hosts::home_dir() {
+            let updates_dir = flatpak::data_home(&home).join("passgui/updates");
+            if updates_dir.is_dir() {
+                cleanup_installed_debs(&updates_dir, self.update.installed);
+            }
+            let host_src = std::env::current_exe()
+                .ok()
+                .map(|e| e.with_file_name(hosts::HOST_BINARY))
+                .filter(|p| p.is_file());
+            let relay_src = flatpak::find_relay_source();
+            let running_path = self
+                .update
+                .launched_appimage
+                .as_ref()
+                .map(|l| l.path.as_path());
+            if let Err(e) = refresh_helpers_if_needed(
+                self.update.package,
+                self.update.installed,
+                running_path,
+                &home,
+                host_src.as_deref(),
+                relay_src.as_deref(),
+                &mut self.update.persisted,
+                state_path.as_deref(),
+            ) {
+                self.set_toast(format!("Could not refresh browser helpers: {e}"), true);
             }
         }
     }

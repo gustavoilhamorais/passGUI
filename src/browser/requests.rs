@@ -140,7 +140,12 @@ impl AppState {
     pub fn handle_browser_request(&mut self, envelope: Envelope, out: Outbox) {
         let reply = Reply::new(envelope.id, out);
         match envelope.request {
-            Request::Hello | Request::Status => {
+            Request::Hello { version, browser } => {
+                self.record_extension_hello(version.as_deref(), browser.as_deref());
+                let status = self.browser_status();
+                reply.ok(status);
+            }
+            Request::Status => {
                 let status = self.browser_status();
                 reply.ok(status);
             }
@@ -187,7 +192,7 @@ impl AppState {
                 options,
             } => self.begin_create(origin, &client_data_json, options, reply),
             // Answered by handle_browser_request before the store is read.
-            Request::Hello | Request::Status | Request::Show | Request::Cancel { .. } => {
+            Request::Hello { .. } | Request::Status | Request::Show | Request::Cancel { .. } => {
                 reply.err(code::BAD_REQUEST, "Not a store request.")
             }
         }
