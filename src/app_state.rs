@@ -201,6 +201,8 @@ pub enum ModalState {
     ConfirmFlatpakBrowser(Box<crate::browser::flatpak::FlatpakStatus>),
     /// The Orkestia Vault's screen: connecting, a secret's editor, its access, a confirmation.
     Orkestia(Box<OrkestiaDialog>),
+    /// Automatic update details, download progress, and install/manual handoff actions.
+    Update,
 }
 
 #[derive(Clone, Debug)]

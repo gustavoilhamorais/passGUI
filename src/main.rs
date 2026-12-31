@@ -582,6 +582,36 @@ fn main() {
                     "work",
                 )))));
             }),
+            ("update-available", |s| {
+                *s = AppState::demo(true);
+                let art = passgui::update::manifest::Artifact {
+                    kind: passgui::update::manifest::ArtifactKind::AppImage,
+                    os: Some("linux".into()),
+                    arch: Some("x86_64".into()),
+                    browser: None,
+                    file: "passGUI-0.4.2-x86_64.AppImage".into(),
+                    size: 16_239_096,
+                    sha256: [0u8; 32],
+                    sha256_hex: "0".repeat(64),
+                };
+                s.update.package = passgui::update::package::Package::AppImage;
+                s.update.status = passgui::update::worker::UpdateStatus::Available(
+                    passgui::update::worker::AvailableUpdate {
+                        tag: "v0.4.2".into(),
+                        manifest: passgui::update::manifest::VerifiedManifest {
+                            schema: 1,
+                            product: "passgui".into(),
+                            version: passgui::update::version::Version::new(0, 4, 2),
+                            commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                            expires: 1_900_000_000,
+                            artifacts: vec![art.clone()],
+                        },
+                        artifact: Some(art),
+                        extensions: Vec::new(),
+                    },
+                );
+                s.modal = Some(ModalState::Update);
+            }),
         ],
         on_key: Some(on_key),
         poll: Some(poll),

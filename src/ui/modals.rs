@@ -51,6 +51,7 @@ pub fn modal_overlay(s: &AppState, p: Palette, (window_w, window_h): (f32, f32))
         ModalState::ExportPasskeys { single } => export_passkeys_modal(s, single.as_deref(), p),
         ModalState::ConfirmFlatpakBrowser(status) => confirm_flatpak_browser_modal(status, p),
         ModalState::Orkestia(dialog) => crate::ui::orkestia::dialog(s, dialog, p, window_w),
+        ModalState::Update => update_modal(s, p),
     };
 
     Some(
@@ -1036,7 +1037,8 @@ fn settings_modal(s: &AppState, p: Palette) -> El {
     let body = body
         .child(crate::ui::orkestia::settings_block(s, p))
         .child(browser_block(s, p))
-        .child(passkeys_block(s, p));
+        .child(passkeys_block(s, p))
+        .child(updates_block(s, p));
 
     shell(
         "settings-modal",
@@ -2293,5 +2295,752 @@ fn confirm_delete_passkey_modal(path: &str, p: Palette) -> El {
         .wrap(),
         footer,
         p,
+    )
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    if bytes as f64 >= MIB {
+        format!("{:.1} MiB", bytes as f64 / MIB)
+    } else if bytes as f64 >= KIB {
+        format!("{:.1} KiB", bytes as f64 / KIB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn close_update_modal(s: &mut AppState) {
+    s.cancel_update_before_lock();
+    s.modal = None;
+}
+
+/// Settings → Updates: installed version/package, Check now, opt-in daily checks (hidden for
+/// source builds, disabled without an update key), last check status, and Retry on error.
+fn updates_block(s: &AppState, p: Palette) -> El {
+    use crate::update::worker::{InstallPhase, UpdateStatus};
+
+    let has_key = s.update.has_key();
+    let is_source = s.update.package.is_source();
+    let status_heading = format!("v{} · {}", s.update.installed, s.update.package.label());
+
+    let (caption, is_error, show_retry, show_open) = match &s.update.status {
+        UpdateStatus::Unavailable(reason) => (reason.to_string(), false, false, false),
+        UpdateStatus::Idle => {
+            let msg = match s.update.persisted.last_check_ok_unix {
+                Some(_) => {
+                    "Checked previously. Click Check now to check GitHub Releases.".to_owned()
+                }
+                None => "Checks GitHub Releases over HTTPS without credentials or vault data."
+                    .to_owned(),
+            };
+            (msg, false, false, false)
+        }
+        UpdateStatus::Checking => ("Checking GitHub Releases…".to_owned(), false, false, false),
+        UpdateStatus::UpToDate { .. } => (
+            format!("passGUI {} is up to date.", s.update.installed),
+            false,
+            false,
+            false,
+        ),
+        UpdateStatus::Available(u) => (
+            format!("Version {} is available.", u.manifest.version),
+            false,
+            false,
+            true,
+        ),
+        UpdateStatus::Downloading {
+            update,
+            downloaded,
+            total,
+            ..
+        } => (
+            format!(
+                "Downloading {} ({} / {})…",
+                update.manifest.version,
+                format_bytes(*downloaded),
+                format_bytes(*total)
+            ),
+            false,
+            false,
+            true,
+        ),
+        UpdateStatus::Ready { update, .. } => (
+            format!("Version {} is verified and ready.", update.manifest.version),
+            false,
+            false,
+            true,
+        ),
+        UpdateStatus::Installing { update, phase, .. } => {
+            let step = match phase {
+                InstallPhase::WaitingForIdle => "Waiting for vault work to finish…",
+                InstallPhase::LockingVault => "Locking vault and clearing clipboard…",
+                InstallPhase::Swapping => "Installing update…",
+            };
+            (
+                format!("Updating to {}: {step}", update.manifest.version),
+                false,
+                false,
+                true,
+            )
+        }
+        UpdateStatus::Failed { reason, available } => {
+            (reason.clone(), true, true, available.is_some())
+        }
+    };
+
+    let check_disabled = !has_key || s.update.status.is_busy();
+    let mut controls = row().gap(6.0).center_y();
+    if show_open {
+        controls = controls.child(
+            kit::button(
+                "settings-update-open-btn",
+                "View update…",
+                None,
+                Tone::Primary,
+                p,
+            )
+            .on_press(|s: &mut AppState| s.modal = Some(ModalState::Update)),
+        );
+    }
+    if show_retry && has_key {
+        controls = controls.child(
+            kit::button(
+                "settings-update-retry-btn",
+                "Retry",
+                Some(&glyphs::REFRESH),
+                Tone::Secondary,
+                p,
+            )
+            .on_press(|s: &mut AppState| s.check_for_updates()),
+        );
+    }
+    if check_disabled {
+        controls = controls.child(
+            row()
+                .key("settings-update-check-btn")
+                .role("button")
+                .label("Check now (unavailable)")
+                .h(32.0)
+                .px(12.0)
+                .center()
+                .radius(RADIUS)
+                .fill(p.control)
+                .border(1.0, p.border_subtle)
+                .child(
+                    text(if matches!(s.update.status, UpdateStatus::Checking) {
+                        "Checking…"
+                    } else {
+                        "Check now"
+                    })
+                    .font(font::LABEL)
+                    .color(p.text_faint),
+                ),
+        );
+    } else {
+        controls = controls.child(
+            kit::button(
+                "settings-update-check-btn",
+                "Check now",
+                Some(&glyphs::REFRESH),
+                Tone::Secondary,
+                p,
+            )
+            .on_press(|s: &mut AppState| s.check_for_updates()),
+        );
+    }
+
+    let mut card = col().w_full().gap(8.0).child(
+        row()
+            .key("settings-updates-card")
+            .w_full()
+            .padding(12.0)
+            .gap(12.0)
+            .center_y()
+            .radius(RADIUS_LG)
+            .fill(p.input_bg)
+            .border(
+                1.0,
+                if is_error {
+                    p.danger.alpha(0.45)
+                } else {
+                    p.border_subtle
+                },
+            )
+            .child(
+                el().size(32.0, 32.0)
+                    .radius(RADIUS)
+                    .center()
+                    .fill(if is_error {
+                        p.danger_soft
+                    } else {
+                        p.accent_soft
+                    })
+                    .child(
+                        icon(
+                            if is_error {
+                                &glyphs::ALERT
+                            } else {
+                                &glyphs::PULL
+                            },
+                            16.0,
+                        )
+                        .color(if is_error {
+                            p.danger
+                        } else {
+                            p.accent_fg
+                        }),
+                    ),
+            )
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        text(status_heading)
+                            .key("settings-updates-version")
+                            .font(font::BODY_STRONG)
+                            .color(p.text)
+                            .wrap(),
+                    )
+                    .child(
+                        text(caption)
+                            .key("settings-updates-status")
+                            .font(font::CAPTION)
+                            .color(if is_error { p.danger } else { p.text_muted })
+                            .wrap(),
+                    ),
+            )
+            .child(controls),
+    );
+
+    if !is_source {
+        let daily_on = has_key && s.config.update_checks_daily;
+        let daily_row = if has_key {
+            switch_row(
+                "settings-update-daily-btn",
+                "Check daily while running",
+                "Checks GitHub Releases in the background every 24 hours; never installs without asking",
+                daily_on,
+                p,
+                |s| {
+                    s.config.update_checks_daily = !s.config.update_checks_daily;
+                    s.save_config();
+                },
+            )
+        } else {
+            // Disabled switch when no verification key exists (even if config.json has true).
+            row()
+                .w_full()
+                .px(14.0)
+                .py(11.0)
+                .gap(12.0)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(1.0)
+                        .child(
+                            text("Check daily while running")
+                                .font(font::BODY_STRONG)
+                                .color(p.text_faint),
+                        )
+                        .child(
+                            text("Disabled because this build has no update key")
+                                .font(font::CAPTION)
+                                .color(p.text_faint),
+                        ),
+                )
+                .child(
+                    row()
+                        .key("settings-update-daily-btn")
+                        .role("switch")
+                        .label("Check daily while running (disabled)")
+                        .checked(false)
+                        .w(36.0)
+                        .h(20.0)
+                        .px(2.0)
+                        .center_y()
+                        .justify_start()
+                        .radius(10.0)
+                        .fill(p.switch_off)
+                        .child(el().size(16.0, 16.0).radius(8.0).fill(p.text_faint)),
+                )
+        };
+        card = card.child(
+            col()
+                .w_full()
+                .radius(RADIUS_LG)
+                .border(1.0, p.border_subtle)
+                .child(daily_row),
+        );
+    }
+
+    if !s.update.persisted.extensions_seen.is_empty() {
+        let mut lines = Vec::new();
+        for (browser, ver) in &s.update.persisted.extensions_seen {
+            let ver_label = match ver {
+                Some(v) => format!("v{v}"),
+                None => "version unknown".to_owned(),
+            };
+            lines.push(format!("{browser}: {ver_label}"));
+        }
+        card = card.child(
+            text(format!("Seen browser extensions: {}", lines.join(" · ")))
+                .key("settings-updates-extensions")
+                .font(font::CAPTION)
+                .color(p.text_muted)
+                .wrap(),
+        );
+    }
+
+    setting_block(
+        "Updates",
+        "Signed release verification with passGUI's pinned Ed25519 key",
+        card,
+        p,
+    )
+}
+
+/// Update dialog: shows both versions, download size, progress, Later, and per-package actions.
+fn update_modal(s: &AppState, p: Palette) -> El {
+    use crate::update::fetch::RELEASES_PAGE_URL;
+    use crate::update::helpers::{apt_install_command, extension_reload_steps};
+    use crate::update::package::Package;
+    use crate::update::worker::{InstallPhase, UpdateStatus};
+
+    let avail = s.update.status.available().cloned();
+    let title = match &avail {
+        Some(u) => format!("Update to passGUI {}", u.manifest.version),
+        None => "Software updates".to_owned(),
+    };
+    let subtitle = format!(
+        "Installed: {} ({})",
+        s.update.installed,
+        s.update.package.label()
+    );
+
+    let mut body = col().w_full().gap(12.0);
+    let mut footer_btns: Vec<El> = Vec::new();
+
+    if let Some(u) = &avail {
+        let size_text = match &u.artifact {
+            Some(art) => format!("{} ({})", art.file, format_bytes(art.size)),
+            None if s.update.package == Package::Source => {
+                format!(
+                    "Commit {}",
+                    &u.manifest.commit[..12.min(u.manifest.commit.len())]
+                )
+            }
+            None => "No package for this platform in this release".to_owned(),
+        };
+        body = body.child(
+            row()
+                .key("update-version-summary")
+                .w_full()
+                .padding(12.0)
+                .gap(12.0)
+                .center_y()
+                .radius(RADIUS_LG)
+                .fill(p.input_bg)
+                .border(1.0, p.border_subtle)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(3.0)
+                        .child(
+                            text(format!(
+                                "Version {} → {}",
+                                s.update.installed, u.manifest.version
+                            ))
+                            .font(font::BODY_STRONG)
+                            .color(p.text),
+                        )
+                        .child(
+                            text(size_text)
+                                .font(font::CAPTION)
+                                .color(p.text_muted)
+                                .wrap(),
+                        ),
+                ),
+        );
+
+        // Progress bar during download
+        if let UpdateStatus::Downloading {
+            downloaded, total, ..
+        } = &s.update.status
+        {
+            let pct = if *total > 0 {
+                ((*downloaded as f64 / *total as f64) * 100.0).min(100.0)
+            } else {
+                0.0
+            };
+            body = body.child(
+                col()
+                    .key("update-download-progress")
+                    .w_full()
+                    .gap(6.0)
+                    .child(
+                        text(format!(
+                            "Downloading… {} / {} ({pct:.0}%)",
+                            format_bytes(*downloaded),
+                            format_bytes(*total)
+                        ))
+                        .font(font::CAPTION_STRONG)
+                        .color(p.text_secondary),
+                    ),
+            );
+        }
+
+        // Package-specific body & action
+        match s.update.package {
+            Package::AppImage => {
+                if let Some(why) = &s.update.appimage_reason {
+                    body = body
+                        .child(text(why.clone()).font(font::BODY).color(p.warning).wrap())
+                        .child(
+                            text(format!("Releases page: {RELEASES_PAGE_URL}"))
+                                .font(font::MONO_SMALL)
+                                .color(p.text_muted)
+                                .wrap(),
+                        );
+                } else {
+                    body = body.child(
+                        text(
+                            "Installing locks the vault, clears the secret clipboard, replaces \
+                             this AppImage atomically, and closes passGUI. Relaunch passGUI \
+                             afterwards to run the new version.",
+                        )
+                        .font(font::CAPTION)
+                        .color(p.text_secondary)
+                        .wrap(),
+                    );
+                }
+            }
+            Package::Deb => {
+                if let UpdateStatus::Ready { staged_path, .. } = &s.update.status {
+                    let cmd = apt_install_command(staged_path);
+                    let cmd_copy = cmd.clone();
+                    body = body
+                        .child(
+                            text("Verified .deb saved privately. Install it with apt:")
+                                .font(font::CAPTION)
+                                .color(p.text_secondary)
+                                .wrap(),
+                        )
+                        .child(
+                            row()
+                                .key("update-deb-command")
+                                .w_full()
+                                .padding(10.0)
+                                .gap(8.0)
+                                .center_y()
+                                .radius(RADIUS)
+                                .fill(p.input_bg)
+                                .border(1.0, p.border_subtle)
+                                .child(
+                                    text(cmd)
+                                        .font(font::MONO_SMALL)
+                                        .color(p.text)
+                                        .wrap()
+                                        .grow(1.0)
+                                        .min_w(0.0),
+                                )
+                                .child(
+                                    kit::button(
+                                        "update-copy-apt-btn",
+                                        "Copy",
+                                        Some(&glyphs::COPY),
+                                        Tone::Secondary,
+                                        p,
+                                    )
+                                    .on_press_tx(
+                                        move |s: &mut AppState, tx| {
+                                            tx.copy(&cmd_copy);
+                                            s.set_toast("Copied apt install command", false);
+                                        },
+                                    ),
+                                ),
+                        );
+                } else {
+                    body = body.child(
+                        text(
+                            "Downloads and verifies the .deb package so you can install it with \
+                             apt. passGUI never runs apt or asks for administrator privileges.",
+                        )
+                        .font(font::CAPTION)
+                        .color(p.text_secondary)
+                        .wrap(),
+                    );
+                }
+            }
+            Package::Dmg => {
+                body = body.child(
+                    text(
+                        "Installing locks the vault, clears the secret clipboard, verifies the \
+                         DMG and signature, replaces passGUI.app, and closes passGUI. macOS \
+                         auto-updates are currently untested on Mac hardware.",
+                    )
+                    .font(font::CAPTION)
+                    .color(p.text_secondary)
+                    .wrap(),
+                );
+            }
+            Package::Source => {
+                let commit = u.manifest.commit.clone();
+                let commit_copy = commit.clone();
+                body = body
+                    .child(
+                        text(
+                            "Source builds do not self-update. Check out and rebuild this signed \
+                             commit manually:",
+                        )
+                        .font(font::CAPTION)
+                        .color(p.text_secondary)
+                        .wrap(),
+                    )
+                    .child(
+                        row()
+                            .key("update-source-commit")
+                            .w_full()
+                            .padding(10.0)
+                            .gap(8.0)
+                            .center_y()
+                            .radius(RADIUS)
+                            .fill(p.input_bg)
+                            .border(1.0, p.border_subtle)
+                            .child(
+                                text(commit)
+                                    .font(font::MONO_SMALL)
+                                    .color(p.text)
+                                    .wrap()
+                                    .grow(1.0)
+                                    .min_w(0.0),
+                            )
+                            .child(
+                                kit::button(
+                                    "update-copy-commit-btn",
+                                    "Copy",
+                                    Some(&glyphs::COPY),
+                                    Tone::Secondary,
+                                    p,
+                                )
+                                .on_press_tx(
+                                    move |s: &mut AppState, tx| {
+                                        tx.copy(&commit_copy);
+                                        s.set_toast("Copied release commit hash", false);
+                                    },
+                                ),
+                            ),
+                    );
+            }
+        }
+
+        // Extension updates section (if any)
+        if !u.extensions.is_empty() {
+            let mut ext_col = col()
+                .w_full()
+                .gap(6.0)
+                .child(kit::overline("Browser extensions", p));
+            for ext in &u.extensions {
+                let browser = ext.browser;
+                let cur_label = match ext.installed {
+                    Some(v) => format!("v{v}"),
+                    None => "version unknown".to_owned(),
+                };
+                let mut ext_box = col()
+                    .w_full()
+                    .padding(10.0)
+                    .gap(6.0)
+                    .radius(RADIUS)
+                    .fill(p.input_bg)
+                    .border(1.0, p.border_subtle)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(
+                                col()
+                                    .grow(1.0)
+                                    .min_w(0.0)
+                                    .gap(2.0)
+                                    .child(
+                                        text(format!(
+                                            "{} extension ({cur_label} → v{})",
+                                            browser.as_str(),
+                                            u.manifest.version
+                                        ))
+                                        .font(font::BODY_STRONG)
+                                        .color(p.text)
+                                        .wrap(),
+                                    )
+                                    .child(
+                                        text(format!(
+                                            "{} ({})",
+                                            ext.artifact.file,
+                                            format_bytes(ext.artifact.size)
+                                        ))
+                                        .font(font::CAPTION)
+                                        .color(p.text_muted)
+                                        .wrap(),
+                                    ),
+                            )
+                            .child(
+                                kit::button(
+                                    format!("update-ext-dl-{}", browser.as_str()),
+                                    if ext.saved_path.is_some() {
+                                        "Re-download"
+                                    } else {
+                                        "Download ZIP"
+                                    },
+                                    Some(&glyphs::PULL),
+                                    Tone::Secondary,
+                                    p,
+                                )
+                                .on_press(
+                                    move |s: &mut AppState| {
+                                        s.download_extension_update(browser);
+                                    },
+                                ),
+                            ),
+                    );
+                if let Some(saved) = &ext.saved_path {
+                    ext_box = ext_box
+                        .child(
+                            text(format!("Saved: {}", saved.display()))
+                                .font(font::MONO_SMALL)
+                                .color(p.text)
+                                .wrap(),
+                        )
+                        .child(
+                            text(extension_reload_steps(browser))
+                                .font(font::CAPTION)
+                                .color(p.text_muted)
+                                .wrap(),
+                        );
+                }
+                ext_col = ext_col.child(ext_box);
+            }
+            body = body.child(ext_col);
+        }
+    }
+
+    // Error callout
+    if let UpdateStatus::Failed { reason, .. } = &s.update.status {
+        body = body.child(
+            row()
+                .key("update-error-callout")
+                .w_full()
+                .padding(12.0)
+                .gap(10.0)
+                .center_y()
+                .radius(RADIUS_LG)
+                .fill(p.danger_soft)
+                .border(1.0, p.danger.alpha(0.35))
+                .child(icon(&glyphs::ALERT, 16.0).color(p.danger))
+                .child(
+                    text(reason.clone())
+                        .font(font::CAPTION)
+                        .color(p.text)
+                        .wrap()
+                        .grow(1.0)
+                        .min_w(0.0),
+                ),
+        );
+    }
+
+    if let UpdateStatus::Installing { phase, .. } = &s.update.status {
+        let msg = match phase {
+            InstallPhase::WaitingForIdle => "Waiting for active vault operations to finish…",
+            InstallPhase::LockingVault => "Locking vault and clearing clipboard…",
+            InstallPhase::Swapping => "Replacing AppImage and closing passGUI…",
+        };
+        body = body.child(
+            text(msg)
+                .key("update-installing-status")
+                .font(font::BODY_STRONG)
+                .color(p.accent_fg)
+                .wrap(),
+        );
+    }
+
+    // Footer buttons
+    if !s.update.is_locked_for_install() {
+        footer_btns.push(
+            kit::button("update-later-btn", "Later", None, Tone::Ghost, p).on_press(
+                |s: &mut AppState| {
+                    s.cancel_update_before_lock();
+                    s.update.defer_later(s.config_dir.as_deref());
+                    s.modal = None;
+                },
+            ),
+        );
+    }
+
+    match &s.update.status {
+        UpdateStatus::Failed { .. } => {
+            footer_btns.push(
+                kit::button(
+                    "update-retry-btn",
+                    "Retry",
+                    Some(&glyphs::REFRESH),
+                    Tone::Primary,
+                    p,
+                )
+                .on_press(|s: &mut AppState| s.check_for_updates()),
+            );
+        }
+        UpdateStatus::Available(u) | UpdateStatus::Ready { update: u, .. } => {
+            match s.update.package {
+                Package::AppImage
+                    if s.update.launched_appimage.is_some() && u.artifact.is_some() =>
+                {
+                    footer_btns.push(
+                        kit::button(
+                            "update-install-btn",
+                            "Install and quit",
+                            Some(&glyphs::PULL),
+                            Tone::Primary,
+                            p,
+                        )
+                        .on_press_tx(|s: &mut AppState, tx| s.install_appimage_update(Some(tx))),
+                    );
+                }
+                Package::Deb
+                    if matches!(s.update.status, UpdateStatus::Available(_))
+                        && u.artifact.is_some() =>
+                {
+                    footer_btns.push(
+                        kit::button(
+                            "update-download-deb-btn",
+                            "Download .deb",
+                            Some(&glyphs::PULL),
+                            Tone::Primary,
+                            p,
+                        )
+                        .on_press(|s: &mut AppState| s.download_deb_update()),
+                    );
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+
+    shell_closing(
+        "update-modal",
+        (&glyphs::PULL, p.accent_fg, p.accent_soft),
+        &title,
+        Some(&subtitle),
+        520.0,
+        None,
+        body,
+        footer_buttons(footer_btns),
+        p,
+        close_update_modal,
     )
 }
