@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT_DIR/Cargo.toml")"
+COMMIT="${PASSGUI_COMMIT:-$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)}"
 ARCH="$(dpkg --print-architecture)"
 PKG_NAME="passgui"
 STAGE_DIR="$ROOT_DIR/target/deb-stage/${PKG_NAME}_${VERSION}_${ARCH}"
@@ -10,6 +11,8 @@ DIST_DIR="$ROOT_DIR/dist"
 
 echo "==> Building release binary (version $VERSION, arch $ARCH)..."
 cd "$ROOT_DIR"
+export PASSGUI_PACKAGE=deb
+export PASSGUI_COMMIT="$COMMIT"
 cargo build --locked --release
 
 rm -rf "$STAGE_DIR"

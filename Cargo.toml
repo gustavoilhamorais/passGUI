@@ -7,6 +7,10 @@ description = "Ultra-lightweight native GUI for the standard unix pass CLI passw
 keywords = ["pass", "password-manager", "gpg", "gui", "rune"]
 categories = ["gui", "cryptography", "command-line-utilities"]
 
+[features]
+default = []
+update-test = []
+
 [workspace]
 members = ["crates/passgui-touchid", "crates/passgui-ipc", "crates/passgui-native-relay"]
 

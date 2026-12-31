@@ -3,11 +3,39 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT_DIR/Cargo.toml")"
-APPDIR="$ROOT_DIR/target/AppDir"
-DIST_DIR="$ROOT_DIR/dist"
+COMMIT="${PASSGUI_COMMIT:-$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)}"
+
+UPDATE_TEST=0
+for arg in "$@"; do
+  case "$arg" in
+    --update-test)
+      UPDATE_TEST=1
+      ;;
+    *)
+      echo "usage: $0 [--update-test]" >&2
+      exit 2
+      ;;
+  esac
+done
+
 CACHE_DIR="${APPIMAGE_TOOLS_CACHE:-$ROOT_DIR/target/appimage-tools}"
 TOOLS_SHA256="$ROOT_DIR/packaging/appimage-tools.sha256"
-OUT_APPIMAGE="$DIST_DIR/passGUI-${VERSION}-x86_64.AppImage"
+
+if [ "$UPDATE_TEST" = "1" ]; then
+  if [ -z "${PASSGUI_UPDATE_TEST_PUBKEY:-}" ] || [ -z "${PASSGUI_UPDATE_TEST_URL:-}" ]; then
+    echo "error: --update-test requires PASSGUI_UPDATE_TEST_PUBKEY and PASSGUI_UPDATE_TEST_URL" >&2
+    exit 2
+  fi
+  APPDIR="$ROOT_DIR/target/AppDir-update-test"
+  OUT_DIR="$ROOT_DIR/target/update-test"
+  CARGO_ARGS=(--locked --release --features update-test)
+else
+  unset PASSGUI_UPDATE_TEST_PUBKEY PASSGUI_UPDATE_TEST_URL
+  APPDIR="$ROOT_DIR/target/AppDir"
+  OUT_DIR="$ROOT_DIR/dist"
+  CARGO_ARGS=(--locked --release)
+fi
+OUT_APPIMAGE="$OUT_DIR/passGUI-${VERSION}-x86_64.AppImage"
 
 APPIMAGETOOL_NAME="appimagetool-x86_64.AppImage"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/${APPIMAGETOOL_NAME}"
@@ -77,7 +105,9 @@ RUNTIME="$CACHE_DIR/$RUNTIME_NAME"
 
 echo "==> Building release binary (version $VERSION)..."
 cd "$ROOT_DIR"
-cargo build --locked --release
+export PASSGUI_PACKAGE=appimage
+export PASSGUI_COMMIT="$COMMIT"
+cargo build "${CARGO_ARGS[@]}"
 
 rm -rf "$APPDIR"
 mkdir -p \
@@ -85,7 +115,7 @@ mkdir -p \
   "$APPDIR/usr/share/applications" \
   "$APPDIR/usr/share/metainfo" \
   "$APPDIR/usr/share/icons/hicolor" \
-  "$DIST_DIR"
+  "$OUT_DIR"
 
 install -m 0755 "$ROOT_DIR/target/release/passgui" "$APPDIR/usr/bin/passgui"
 # Copied out of the AppImage when browser integration is installed (README, "Browser extension").

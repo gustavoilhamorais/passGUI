@@ -139,7 +139,7 @@ pub fn host_binary(home: &Path) -> Result<PathBuf, String> {
             exe.display()
         ));
     }
-    let Some(appimage) = std::env::var_os("APPIMAGE").filter(|a| !a.is_empty()) else {
+    let Some(appimage) = crate::update::package::own_appimage() else {
         return Ok(beside);
     };
     let bin = home.join(".local/share/passgui/bin");
@@ -149,7 +149,8 @@ pub fn host_binary(home: &Path) -> Result<PathBuf, String> {
     fs::copy(&beside, &tmp)
         .and_then(|_| fs::rename(&tmp, &host))
         .map_err(|e| format!("copying {HOST_BINARY}: {e}"))?;
-    fs::write(bin.join(LAUNCHER_FILE), appimage.as_encoded_bytes()).map_err(|e| e.to_string())?;
+    fs::write(bin.join(LAUNCHER_FILE), appimage.as_os_str().as_encoded_bytes())
+        .map_err(|e| e.to_string())?;
     Ok(host)
 }
 

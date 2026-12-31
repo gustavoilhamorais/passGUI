@@ -16,6 +16,7 @@ fi
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT_DIR/Cargo.toml")"
+COMMIT="${PASSGUI_COMMIT:-$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)}"
 APP_NAME="passGUI"
 BUNDLE_ID="io.github.passgui"
 DIST_DIR="$ROOT_DIR/dist"
@@ -26,6 +27,8 @@ MIN_MACOS="11.0"
 
 cd "$ROOT_DIR"
 export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
+export PASSGUI_PACKAGE=dmg
+export PASSGUI_COMMIT="$COMMIT"
 
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
   ARCH="universal"

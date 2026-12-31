@@ -116,6 +116,7 @@ struct Cli {
     /// `Some(true)` registers passGUI's browser extension host, `Some(false)` removes it.
     browser_hosts: Option<bool>,
     flatpak_host: Option<FlatpakCmd>,
+    build_info: bool,
 }
 
 fn parse_cli() -> Cli {
@@ -126,6 +127,7 @@ fn parse_cli() -> Cli {
     let mut export_iconset: Option<PathBuf> = None;
     let mut browser_hosts: Option<bool> = None;
     let mut flatpak_host: Option<FlatpakCmd> = None;
+    let mut build_info = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -151,6 +153,7 @@ fn parse_cli() -> Cli {
             }
             "--install-browser-hosts" => browser_hosts = Some(true),
             "--uninstall-browser-hosts" => browser_hosts = Some(false),
+            "--build-info" => build_info = true,
             "--install-flatpak-host" | "--uninstall-flatpak-host" => {
                 let flag = args[i].as_str();
                 let Some(v) = args.get(i + 1).filter(|a| !a.starts_with('-')) else {
@@ -179,6 +182,7 @@ fn parse_cli() -> Cli {
                      supported Flatpak browser (e.g. com.google.Chrome)\n  \
                      --uninstall-flatpak-host <APP_ID>\n                                   \
                      Surgically undo --install-flatpak-host\n  \
+                     --build-info                     Print build and package identity as JSON\n  \
                      -h, --help                       Show this help message"
                 );
                 std::process::exit(0);
@@ -194,6 +198,7 @@ fn parse_cli() -> Cli {
         export_iconset,
         browser_hosts,
         flatpak_host,
+        build_info,
     }
 }
 
@@ -325,7 +330,22 @@ fn main() {
         export_iconset: export_iconset_dir,
         browser_hosts,
         flatpak_host,
+        build_info,
     } = parse_cli();
+
+    if build_info {
+        let info = passgui::update::package::build_info();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&info).expect("serialize build info")
+        );
+        return;
+    }
+
+    #[cfg(feature = "update-test")]
+    if std::env::var_os("PASSGUI_SILENCE_TEST_MARKER").is_none() {
+        eprintln!("passgui: {}", passgui::update::package::TEST_MARKER);
+    }
 
     if let Some(install) = browser_hosts {
         std::process::exit(browser_hosts_cli(install));
