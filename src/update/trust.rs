@@ -4,9 +4,13 @@ use crate::update::package::key_fingerprint;
 use ed25519_dalek::{Signature, VerifyingKey};
 use std::fmt;
 
-/// Production Ed25519 public key (32 bytes). `None` until the maintainer generates a dedicated
-/// offline release keypair and commits only the public half here.
-pub const RELEASE_KEY: Option<[u8; 32]> = None;
+/// Production Ed25519 public key (32 bytes). Only the public half is committed.
+pub const RELEASE_KEY: Option<[u8; 32]> = Some([
+    0x57, 0x44, 0xb1, 0x64, 0x34, 0x94, 0x0d, 0xc2,
+    0x14, 0xb2, 0xd4, 0xa1, 0xad, 0x50, 0xbf, 0x73,
+    0x69, 0x6f, 0x60, 0x65, 0x3c, 0x1e, 0x95, 0xd5,
+    0x97, 0xdc, 0x3e, 0x92, 0x59, 0xeb, 0x77, 0xd3,
+]);
 
 /// Why the updater has no usable verification key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

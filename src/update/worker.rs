@@ -1274,12 +1274,24 @@ mod tests {
     #[test]
     fn no_second_check_starts_while_one_runs_and_no_key_refuses_check() {
         let mut up = AppUpdate::load(None);
-        // In default build RELEASE_KEY is None, so begin_check produces nothing.
-        #[cfg(not(feature = "update-test"))]
-        {
-            assert!(up.begin_check(1_800_000_000).is_none());
-            assert!(matches!(up.status, UpdateStatus::Unavailable(_)));
-        }
+
+        // Simulate a build with no verification key: begin_check must refuse and mark Unavailable.
+        up.trust = Err(UnavailableReason::NoKey);
+        up.status = UpdateStatus::Idle;
+        assert!(up.begin_check(1_800_000_000).is_none());
+        assert_eq!(
+            up.status,
+            UpdateStatus::Unavailable(UnavailableReason::NoKey)
+        );
+
+        // Same when the verification key is invalid.
+        up.trust = Err(UnavailableReason::InvalidKey);
+        up.status = UpdateStatus::Idle;
+        assert!(up.begin_check(1_800_000_000).is_none());
+        assert_eq!(
+            up.status,
+            UpdateStatus::Unavailable(UnavailableReason::InvalidKey)
+        );
 
         // Inject a key to verify no second check starts while Checking.
         let mut seed = [0u8; 32];
