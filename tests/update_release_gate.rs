@@ -83,6 +83,9 @@ fn default_redirect_rule_refuses_loopback_and_http() {
 #[test]
 fn daily_check_with_listener_makes_no_loopback_connection() {
     use passgui::app_state::AppState;
+    use passgui::update::fetch::{Endpoint, GITHUB_RELEASES_BASE};
+    use passgui::update::trust::UnavailableReason;
+    use passgui::update::worker::{UpdateRequest, UpdateStatus};
     use passgui::vault::PassBackend;
     use std::net::TcpListener;
     use std::sync::Arc;
@@ -90,6 +93,7 @@ fn daily_check_with_listener_makes_no_loopback_connection() {
     use std::time::Duration;
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
     let hit = Arc::new(AtomicBool::new(false));
     let hit_bg = hit.clone();
@@ -107,11 +111,49 @@ fn daily_check_with_listener_makes_no_loopback_connection() {
     });
 
     let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("config.json"),
+        format!(r#"{{"update_url": "http://127.0.0.1:{port}/"}}"#),
+    )
+    .unwrap();
     let backend = PassBackend::new(tmp.path().join("store"), None);
     let mut state = AppState::new(backend, None, Some(tmp.path().to_path_buf()));
     state.config.update_checks_daily = true;
     assert!(!state.maybe_start_daily_update_check(1_800_000_000));
+
+    // With RELEASE_KEY set, inspect the request begin_check produces without making a real
+    // network request: it must target GitHub over HTTPS and refuse the loopback listener.
+    let req = state
+        .update
+        .begin_check(1_800_000_000)
+        .expect("default build with RELEASE_KEY builds a check request");
+    match req {
+        UpdateRequest::Check { endpoint, .. } => {
+            assert_eq!(endpoint, Endpoint::github());
+            assert_eq!(
+                endpoint.latest_manifest_url(),
+                format!("{GITHUB_RELEASES_BASE}/releases/latest/download/update.json")
+            );
+            assert!(
+                endpoint
+                    .validate_url(&format!(
+                        "http://127.0.0.1:{port}/releases/latest/download/update.json"
+                    ))
+                    .is_err(),
+                "default endpoint must refuse loopback listener"
+            );
+        }
+        other => panic!("expected Check request, got {other:?}"),
+    }
+
+    // With missing key simulated, check_for_updates_at must refuse without touching the network.
+    state.update.trust = Err(UnavailableReason::NoKey);
+    state.update.status = UpdateStatus::Idle;
     state.check_for_updates_at(1_800_000_000);
+    assert_eq!(
+        state.update.status,
+        UpdateStatus::Unavailable(UnavailableReason::NoKey)
+    );
 
     std::thread::sleep(Duration::from_millis(50));
     stop.store(true, Ordering::Relaxed);
