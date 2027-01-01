@@ -127,6 +127,60 @@ pub fn uninstall(home: &Path) -> Result<Vec<&'static str>, String> {
     Ok(browsers.iter().map(|b| b.name).collect())
 }
 
+/// Where an AppImage copies `passgui-native-host` and `passgui-launcher`.
+pub fn appimage_bin_dir(home: &Path) -> PathBuf {
+    home.join(".local/share/passgui/bin")
+}
+
+/// Atomically installs `passgui-native-host` (copied from `source`) and `passgui-launcher`
+/// (containing `appimage`) into `~/.local/share/passgui/bin`.
+pub fn stage_appimage_host(home: &Path, source: &Path, appimage: &Path) -> Result<PathBuf, String> {
+    let bin = appimage_bin_dir(home);
+    fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+    let pid = std::process::id();
+
+    let host = bin.join(HOST_BINARY);
+    let tmp_host = bin.join(format!(".{HOST_BINARY}.{pid}.tmp"));
+    let copy_res = (|| -> std::io::Result<()> {
+        fs::copy(source, &tmp_host)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp_host, fs::Permissions::from_mode(0o755))?;
+        }
+        let f = fs::File::open(&tmp_host)?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp_host, &host)?;
+        Ok(())
+    })();
+    if let Err(e) = copy_res {
+        let _ = fs::remove_file(&tmp_host);
+        return Err(format!("copying {HOST_BINARY}: {e}"));
+    }
+
+    let launcher = bin.join(LAUNCHER_FILE);
+    let tmp_launcher = bin.join(format!(".{LAUNCHER_FILE}.{pid}.tmp"));
+    let launcher_res = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp_launcher)?;
+        f.write_all(appimage.as_os_str().as_encoded_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp_launcher, &launcher)?;
+        if let Ok(d) = fs::File::open(&bin) {
+            let _ = d.sync_all();
+        }
+        Ok(())
+    })();
+    if let Err(e) = launcher_res {
+        let _ = fs::remove_file(&tmp_launcher);
+        return Err(format!("writing {LAUNCHER_FILE}: {e}"));
+    }
+
+    Ok(host)
+}
+
 /// The host binary browsers should start: the one next to this `passgui`. An AppImage's files
 /// move on every launch, so from one the host is copied to `~/.local/share/passgui/bin`, with
 /// the AppImage's own path beside it for the host to start passGUI with.
@@ -139,18 +193,10 @@ pub fn host_binary(home: &Path) -> Result<PathBuf, String> {
             exe.display()
         ));
     }
-    let Some(appimage) = std::env::var_os("APPIMAGE").filter(|a| !a.is_empty()) else {
+    let Some(appimage) = crate::update::package::own_appimage() else {
         return Ok(beside);
     };
-    let bin = home.join(".local/share/passgui/bin");
-    fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
-    let host = bin.join(HOST_BINARY);
-    let tmp = bin.join(format!("{HOST_BINARY}.tmp"));
-    fs::copy(&beside, &tmp)
-        .and_then(|_| fs::rename(&tmp, &host))
-        .map_err(|e| format!("copying {HOST_BINARY}: {e}"))?;
-    fs::write(bin.join(LAUNCHER_FILE), appimage.as_encoded_bytes()).map_err(|e| e.to_string())?;
-    Ok(host)
+    stage_appimage_host(home, &beside, &appimage)
 }
 
 /// Next to an installed host: the program that starts passGUI, when it isn't `passgui` beside it.

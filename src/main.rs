@@ -116,6 +116,8 @@ struct Cli {
     /// `Some(true)` registers passGUI's browser extension host, `Some(false)` removes it.
     browser_hosts: Option<bool>,
     flatpak_host: Option<FlatpakCmd>,
+    build_info: bool,
+    verify_release: Option<PathBuf>,
 }
 
 fn parse_cli() -> Cli {
@@ -126,6 +128,8 @@ fn parse_cli() -> Cli {
     let mut export_iconset: Option<PathBuf> = None;
     let mut browser_hosts: Option<bool> = None;
     let mut flatpak_host: Option<FlatpakCmd> = None;
+    let mut build_info = false;
+    let mut verify_release: Option<PathBuf> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -151,6 +155,15 @@ fn parse_cli() -> Cli {
             }
             "--install-browser-hosts" => browser_hosts = Some(true),
             "--uninstall-browser-hosts" => browser_hosts = Some(false),
+            "--build-info" => build_info = true,
+            "--verify-release" => {
+                let Some(v) = args.get(i + 1).filter(|a| !a.starts_with('-')) else {
+                    eprintln!("passgui: --verify-release needs a directory path");
+                    std::process::exit(2);
+                };
+                verify_release = Some(PathBuf::from(v));
+                i += 1;
+            }
             "--install-flatpak-host" | "--uninstall-flatpak-host" => {
                 let flag = args[i].as_str();
                 let Some(v) = args.get(i + 1).filter(|a| !a.starts_with('-')) else {
@@ -179,6 +192,8 @@ fn parse_cli() -> Cli {
                      supported Flatpak browser (e.g. com.google.Chrome)\n  \
                      --uninstall-flatpak-host <APP_ID>\n                                   \
                      Surgically undo --install-flatpak-host\n  \
+                     --build-info                     Print build and package identity as JSON\n  \
+                     --verify-release <DIR>           Verify update.json, update.json.sig, and artifacts in DIR\n  \
                      -h, --help                       Show this help message"
                 );
                 std::process::exit(0);
@@ -194,6 +209,8 @@ fn parse_cli() -> Cli {
         export_iconset,
         browser_hosts,
         flatpak_host,
+        build_info,
+        verify_release,
     }
 }
 
@@ -312,6 +329,7 @@ fn is_headless_invocation() -> bool {
 }
 
 fn on_close(s: &mut AppState, tx: &mut Tx) {
+    s.cancel_update_before_lock();
     if s.config.lock_on_close {
         s.lock_vault(Some(tx));
     }
@@ -325,7 +343,50 @@ fn main() {
         export_iconset: export_iconset_dir,
         browser_hosts,
         flatpak_host,
+        build_info,
+        verify_release,
     } = parse_cli();
+
+    if build_info {
+        let info = passgui::update::package::build_info();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&info).expect("serialize build info")
+        );
+        return;
+    }
+
+    if let Some(dir) = verify_release {
+        let trust = match passgui::update::trust::Trust::active() {
+            Ok(t) => t,
+            Err(reason) => {
+                eprintln!("passgui: {reason}");
+                std::process::exit(1);
+            }
+        };
+        let now = passgui::update::worker::now_unix();
+        match passgui::update::manifest::verify_release_dir(&dir, &trust, now) {
+            Ok(m) => {
+                println!(
+                    "Verified passGUI {} ({} artifact(s), key {}, expires {})",
+                    m.version,
+                    m.artifacts.len(),
+                    trust.fingerprint(),
+                    m.expires
+                );
+                return;
+            }
+            Err(e) => {
+                eprintln!("passgui: release verification failed: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    #[cfg(feature = "update-test")]
+    if std::env::var_os("PASSGUI_SILENCE_TEST_MARKER").is_none() {
+        eprintln!("passgui: {}", passgui::update::package::TEST_MARKER);
+    }
 
     if let Some(install) = browser_hosts {
         std::process::exit(browser_hosts_cli(install));
@@ -561,6 +622,39 @@ fn main() {
                     "work",
                 )))));
             }),
+            ("update-available", |s| {
+                *s = AppState::demo(true);
+                let art = passgui::update::manifest::Artifact {
+                    kind: passgui::update::manifest::ArtifactKind::AppImage,
+                    os: Some("linux".into()),
+                    arch: Some("x86_64".into()),
+                    browser: None,
+                    file: "passGUI-0.4.2-x86_64.AppImage".into(),
+                    size: 16_239_096,
+                    sha256: [0u8; 32],
+                    sha256_hex: "0".repeat(64),
+                };
+                s.update.package = passgui::update::package::Package::AppImage;
+                s.update.launched_appimage =
+                    Some(passgui::update::install::LaunchedAppImage::demo());
+                s.update.appimage_reason = None;
+                s.update.status = passgui::update::worker::UpdateStatus::Available(
+                    passgui::update::worker::AvailableUpdate {
+                        tag: "v0.4.2".into(),
+                        manifest: passgui::update::manifest::VerifiedManifest {
+                            schema: 1,
+                            product: "passgui".into(),
+                            version: passgui::update::version::Version::new(0, 4, 2),
+                            commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                            expires: 1_900_000_000,
+                            artifacts: vec![art.clone()],
+                        },
+                        artifact: Some(art),
+                        extensions: Vec::new(),
+                    },
+                );
+                s.modal = Some(ModalState::Update);
+            }),
         ],
         on_key: Some(on_key),
         poll: Some(poll),
@@ -602,8 +696,8 @@ fn main() {
                 let ipc_handle = handle.clone();
                 passgui::browser::ipc::serve(listener, move |envelope, out| {
                     let opener = ipc_handle.clone();
-                    ipc_handle.update(move |s, _| {
-                        s.handle_browser_request(envelope, out);
+                    ipc_handle.update(move |s, tx| {
+                        s.handle_browser_request_with_tx(envelope, out, Some(tx));
                         if std::mem::take(&mut s.wants_window) {
                             opener.open();
                         }
@@ -683,6 +777,9 @@ fn main() {
                     let last_ref = last_tray_state.clone();
                     timer_handle.update(move |s, tx| {
                         let _ = s.drain_worker(Some(tx));
+                        if serving && !s.update.launch_confirmed {
+                            s.confirm_update_launch();
+                        }
                         if s.needs_periodic_tick() {
                             s.tick(tx);
                         }

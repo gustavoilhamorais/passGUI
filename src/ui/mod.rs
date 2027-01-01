@@ -239,8 +239,39 @@ fn status_bar(s: &AppState, shown: usize, layout: Layout, p: Palette) -> El {
             .truncate(),
     );
 
-    let right = clipboard_status(s, p);
+    let right = row()
+        .gap(8.0)
+        .center_y()
+        .child(update_status_badge(s, p))
+        .child(clipboard_status(s, p));
     status_frame(left, right, p)
+}
+
+/// Compact status-bar button shown when a verified update is available and hasn't been deferred
+/// with "Later". Never opens the dialog automatically.
+pub(crate) fn update_status_badge(s: &AppState, p: Palette) -> El {
+    if !s.update.show_status_bar_badge() {
+        return row();
+    }
+    let Some(avail) = s.update.status.available() else {
+        return row();
+    };
+    let label = format!("Update {}", avail.manifest.version);
+    row()
+        .key("update-available-btn")
+        .role("button")
+        .label(format!("Update {} available", avail.manifest.version))
+        .h(22.0)
+        .px(8.0)
+        .gap(5.0)
+        .center_y()
+        .radius(11.0)
+        .fill(p.accent_soft)
+        .hover_fill(p.card_selected)
+        .cursor(Cursor::Pointer)
+        .on_press(|s: &mut AppState| s.modal = Some(ModalState::Update))
+        .child(icon(&glyphs::PULL, 12.0).color(p.accent_fg))
+        .child(text(label).font(font::CAPTION_STRONG).color(p.accent_fg))
 }
 
 /// The status bar's clipboard countdown, or that nothing secret is on it.
@@ -343,6 +374,9 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Escape if s.modal.is_some() => {
+            if matches!(s.modal, Some(ModalState::Update)) {
+                s.cancel_update_before_lock();
+            }
             s.modal = None;
             true
         }

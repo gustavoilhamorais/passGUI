@@ -45,6 +45,19 @@ function connect() {
     pending.clear();
   });
   port = p;
+  try {
+    const manifest = api.runtime.getManifest?.() || {};
+    const browserKind = manifest.browser_specific_settings?.gecko ? "firefox" : "chromium";
+    const id = nextId++;
+    p.postMessage({
+      id,
+      type: "hello",
+      version: manifest.version || null,
+      browser: browserKind,
+    });
+  } catch {
+    // Older or restricted environments: ignore handshake errors.
+  }
   return p;
 }
 

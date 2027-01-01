@@ -46,8 +46,13 @@ pub struct Envelope {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
-    /// Version handshake; answered like `status`.
-    Hello,
+    /// Version handshake; answered like `status`. Older extensions omit `version` and `browser`.
+    Hello {
+        #[serde(default)]
+        version: Option<String>,
+        #[serde(default)]
+        browser: Option<String>,
+    },
     Status,
     /// Opens passGUI's window.
     Show,
@@ -75,6 +80,11 @@ pub enum Request {
     /// The page aborted request `target` (its `AbortSignal` fired).
     Cancel {
         target: u64,
+    },
+    /// Drives the updater in end-to-end tests (`--features update-test` only).
+    #[cfg(feature = "update-test")]
+    UpdateTest {
+        action: String,
     },
 }
 
@@ -259,7 +269,9 @@ mod tests {
         assert_eq!(options.rp.id, None);
 
         for raw in [
+            r#"{"id":1,"type":"hello"}"#,
             r#"{"id":1,"type":"hello","version":"0.3.0"}"#,
+            r#"{"id":1,"type":"hello","version":"0.4.1","browser":"chromium"}"#,
             r#"{"id":1,"type":"status"}"#,
             r#"{"id":1,"type":"show"}"#,
             r#"{"id":1,"type":"list_logins","url":"https://github.com/login"}"#,

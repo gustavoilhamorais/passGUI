@@ -782,7 +782,7 @@ type OpenDialog = fn(&mut AppState);
 #[test]
 fn every_dialog_fits_the_smallest_window() {
     let (w, h) = MIN_WINDOW;
-    let dialogs: [(&str, OpenDialog); 6] = [
+    let dialogs: [(&str, OpenDialog); 7] = [
         ("settings-modal", |s| s.modal = Some(ModalState::Settings)),
         ("generator-modal", |s| {
             let gm = passgui::app_state::GeneratorModal::new(
@@ -811,6 +811,37 @@ fn every_dialog_fits_the_smallest_window() {
             )));
         }),
         ("keyring-modal", |s| s.open_keyring_modal()),
+        ("update-modal", |s| {
+            let art = passgui::update::manifest::Artifact {
+                kind: passgui::update::manifest::ArtifactKind::AppImage,
+                os: Some("linux".into()),
+                arch: Some("x86_64".into()),
+                browser: None,
+                file: "passGUI-0.4.2-x86_64.AppImage".into(),
+                size: 16_239_096,
+                sha256: [0u8; 32],
+                sha256_hex: "0".repeat(64),
+            };
+            s.update.package = passgui::update::package::Package::AppImage;
+            s.update.launched_appimage = Some(passgui::update::install::LaunchedAppImage::demo());
+            s.update.appimage_reason = None;
+            s.update.status = passgui::update::worker::UpdateStatus::Available(
+                passgui::update::worker::AvailableUpdate {
+                    tag: "v0.4.2".into(),
+                    manifest: passgui::update::manifest::VerifiedManifest {
+                        schema: 1,
+                        product: "passgui".into(),
+                        version: passgui::update::version::Version::new(0, 4, 2),
+                        commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                        expires: 1_900_000_000,
+                        artifacts: vec![art.clone()],
+                    },
+                    artifact: Some(art),
+                    extensions: Vec::new(),
+                },
+            );
+            s.modal = Some(ModalState::Update);
+        }),
     ];
     for (key, open) in dialogs {
         let mut rt = runtime_sized(AppState::demo(true), (w, h));
@@ -890,4 +921,249 @@ fn flatpak_browser_card_opens_confirmation_dialog_and_cancels_back_to_settings()
 
     tap(&mut rt, "flatpak-confirm-cancel-btn");
     assert!(matches!(rt.state.modal, Some(ModalState::Settings)));
+}
+
+fn sample_available_update(
+    kind: passgui::update::manifest::ArtifactKind,
+    file: &str,
+) -> passgui::update::worker::AvailableUpdate {
+    let art = passgui::update::manifest::Artifact {
+        kind,
+        os: Some("linux".into()),
+        arch: Some("x86_64".into()),
+        browser: None,
+        file: file.into(),
+        size: 16_239_096,
+        sha256: [0u8; 32],
+        sha256_hex: "0".repeat(64),
+    };
+    passgui::update::worker::AvailableUpdate {
+        tag: "v0.4.2".into(),
+        manifest: passgui::update::manifest::VerifiedManifest {
+            schema: 1,
+            product: "passgui".into(),
+            version: passgui::update::version::Version::new(0, 4, 2),
+            commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            expires: 1_900_000_000,
+            artifacts: vec![art.clone()],
+        },
+        artifact: Some(art),
+        extensions: Vec::new(),
+    }
+}
+
+#[test]
+fn update_ui_renders_every_state_persists_later_disables_without_key_and_hides_over_lock() {
+    use passgui::update::manifest::ArtifactKind;
+    use passgui::update::package::Package;
+    use passgui::update::state::UpdateState;
+    use passgui::update::trust::UnavailableReason;
+    use passgui::update::version::Version;
+    use passgui::update::worker::{DownloadPurpose, InstallPhase, UpdateStatus};
+    use std::path::PathBuf;
+
+    // 1. Without a key, Check now and daily switch are disabled (even if config has daily=true).
+    let mut no_key_state = AppState::demo(true);
+    no_key_state.update.package = Package::AppImage;
+    no_key_state.update.trust = Err(UnavailableReason::NoKey);
+    no_key_state.update.status = UpdateStatus::Unavailable(UnavailableReason::NoKey);
+    no_key_state.config.update_checks_daily = true;
+    no_key_state.modal = Some(ModalState::Settings);
+    let mut rt = runtime_sized(no_key_state, (1080.0, 2000.0));
+    assert!(rt.find("settings-updates-card").is_some());
+    assert!(
+        rt.accessibility_json()
+            .to_string()
+            .contains("no update key"),
+        "Settings must explain that this build has no update key"
+    );
+    tap(&mut rt, "settings-update-check-btn");
+    assert!(matches!(
+        rt.state.update.status,
+        UpdateStatus::Unavailable(UnavailableReason::NoKey)
+    ));
+    tap(&mut rt, "settings-update-daily-btn");
+    assert!(
+        rt.state.config.update_checks_daily,
+        "disabled daily switch must ignore clicks"
+    );
+
+    // 2. Every update state renders cleanly in Settings and in the Update modal.
+    let avail = sample_available_update(ArtifactKind::AppImage, "passGUI-0.4.2-x86_64.AppImage");
+    let states = [
+        UpdateStatus::Unavailable(UnavailableReason::NoKey),
+        UpdateStatus::Idle,
+        UpdateStatus::Checking,
+        UpdateStatus::UpToDate {
+            checked_at_unix: 1_800_000_000,
+        },
+        UpdateStatus::Available(avail.clone()),
+        UpdateStatus::Downloading {
+            update: avail.clone(),
+            purpose: DownloadPurpose::AppImage,
+            downloaded: 4_000_000,
+            total: 16_239_096,
+        },
+        UpdateStatus::Ready {
+            update: avail.clone(),
+            staged_path: PathBuf::from("/tmp/passGUI.AppImage.staged"),
+        },
+        UpdateStatus::Installing {
+            update: avail.clone(),
+            staged_path: PathBuf::from("/tmp/passGUI.AppImage.staged"),
+            phase: InstallPhase::WaitingForIdle,
+        },
+        UpdateStatus::Failed {
+            reason: "Network error".into(),
+            available: Some(avail.clone()),
+        },
+    ];
+    for st in states {
+        let mut s = AppState::demo(true);
+        s.update.package = Package::AppImage;
+        s.update.status = st.clone();
+        s.modal = Some(ModalState::Settings);
+        let rt_s = runtime_sized(s, (1080.0, 2000.0));
+        assert!(rt_s.find("settings-updates-card").is_some());
+
+        let mut s2 = AppState::demo(true);
+        s2.update.package = Package::AppImage;
+        s2.update.status = st;
+        s2.modal = Some(ModalState::Update);
+        let rt_m = runtime_sized(s2, MIN_WINDOW);
+        assert!(rt_m.find("update-modal").is_some());
+    }
+
+    // 3. Deb and Source dialogs render their package-specific handoff UI.
+    {
+        let mut s = AppState::demo(true);
+        s.update.package = Package::Deb;
+        s.update.status = UpdateStatus::Ready {
+            update: sample_available_update(ArtifactKind::Deb, "passgui_0.4.2_amd64.deb"),
+            staged_path: PathBuf::from(
+                "/home/u/.local/share/passgui/updates/passgui_0.4.2_amd64.deb",
+            ),
+        };
+        s.modal = Some(ModalState::Update);
+        let rt_deb = runtime_sized(s, (1080.0, 800.0));
+        assert!(rt_deb.find("update-deb-command").is_some());
+        assert!(rt_deb.find("update-copy-apt-btn").is_some());
+
+        let mut s_src = AppState::demo(true);
+        s_src.update.package = Package::Source;
+        let mut src_avail = avail.clone();
+        src_avail.artifact = None;
+        s_src.update.status = UpdateStatus::Available(src_avail);
+        s_src.modal = Some(ModalState::Update);
+        let rt_src = runtime_sized(s_src, (1080.0, 800.0));
+        assert!(rt_src.find("update-source-commit").is_some());
+        assert!(rt_src.find("update-copy-commit-btn").is_some());
+    }
+
+    // 4. Status bar button opens Update modal; Later persists to updates.json and hides badge,
+    //    while Settings still offers View update…
+    let cfg_dir = TempDir::new().unwrap();
+    let mut s = AppState::demo(true);
+    s.config_dir = Some(cfg_dir.path().to_path_buf());
+    s.update.package = Package::AppImage;
+    s.update.status = UpdateStatus::Available(avail.clone());
+    let mut rt = runtime_sized(s, (1080.0, 800.0));
+    assert!(rt.find("update-available-btn").is_some());
+    tap(&mut rt, "update-available-btn");
+    assert!(matches!(rt.state.modal, Some(ModalState::Update)));
+    tap(&mut rt, "update-later-btn");
+    assert!(rt.state.modal.is_none());
+    assert!(
+        rt.find("update-available-btn").is_none(),
+        "Later must hide the status-bar badge for this version"
+    );
+    let persisted = UpdateState::load_from(&UpdateState::path_in(cfg_dir.path())).unwrap();
+    assert_eq!(persisted.later_version, Some(Version::new(0, 4, 2)));
+
+    // Settings still shows the available update even after Later.
+    rt.state.modal = Some(ModalState::Settings);
+    rt.set_viewport((1080.0, 2000.0), 1.0);
+    rt.frame(2.0);
+    assert!(rt.find("settings-update-open-btn").is_some());
+
+    // 5. Nothing about updates shows over the lock screen.
+    let mut locked = AppState::demo(true);
+    locked.unlock.mode = UnlockMode::Passphrase;
+    locked.lock = Some(LockScreen::new());
+    locked.update.package = Package::AppImage;
+    locked.update.status = UpdateStatus::Available(avail);
+    locked.modal = Some(ModalState::Update);
+    let rt_locked = runtime_sized(locked, (1080.0, 800.0));
+    assert!(rt_locked.find("lock-screen").is_some());
+    assert!(rt_locked.find("update-available-btn").is_none());
+    assert!(rt_locked.find("update-modal").is_none());
+}
+
+#[test]
+fn update_modal_install_button_works_at_min_window_and_hides_with_appimage_reason() {
+    use passgui::update::fetch::Endpoint;
+    use passgui::update::install::LaunchedAppImage;
+    use passgui::update::manifest::ArtifactKind;
+    use passgui::update::package::{APPIMAGE_MAGIC, Package};
+    use passgui::update::worker::UpdateStatus;
+
+    let dir = TempDir::new().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let img_path = dir.path().join("passGUI.AppImage");
+    let mut fake_img = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
+    fake_img.extend_from_slice(APPIMAGE_MAGIC);
+    fake_img.extend_from_slice(b"fake-0.4.1");
+    std::fs::write(&img_path, &fake_img).unwrap();
+
+    let avail = sample_available_update(ArtifactKind::AppImage, "passGUI-0.4.2-x86_64.AppImage");
+
+    // 1. Replaceable AppImage: update-install-btn renders inside MIN_WINDOW and tapping it
+    //    moves the update state into Downloading (with install_after_download armed).
+    let mut state = AppState::demo(true);
+    state.update.package = Package::AppImage;
+    state.update.endpoint = Ok(Endpoint::github());
+    state.update.launched_appimage = Some(LaunchedAppImage::from_path(img_path).unwrap());
+    state.update.appimage_reason = None;
+    state.update.status = UpdateStatus::Available(avail.clone());
+    state.modal = Some(ModalState::Update);
+
+    let mut rt = runtime_sized(state, MIN_WINDOW);
+    assert_inside(&rt, "update-modal", MIN_WINDOW.0, Some(MIN_WINDOW.1));
+    assert_inside(&rt, "update-install-btn", MIN_WINDOW.0, Some(MIN_WINDOW.1));
+
+    tap(&mut rt, "update-install-btn");
+    assert!(
+        matches!(
+            rt.state.update.status,
+            UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. }
+        ),
+        "tapping Install and quit should advance state to Downloading/Installing, got {:?}",
+        rt.state.update.status
+    );
+    assert!(rt.state.update.install_after_download);
+
+    // 2. Non-replaceable AppImage (appimage_reason set): update-install-btn must be absent.
+    let mut blocked = AppState::demo(true);
+    blocked.update.package = Package::AppImage;
+    blocked.update.launched_appimage = None;
+    blocked.update.appimage_reason = Some("$APPIMAGE is a symlink".into());
+    blocked.update.status = UpdateStatus::Available(avail);
+    blocked.modal = Some(ModalState::Update);
+
+    let rt_blocked = runtime_sized(blocked, MIN_WINDOW);
+    assert!(rt_blocked.find("update-modal").is_some());
+    assert!(
+        rt_blocked.find("update-install-btn").is_none(),
+        "update-install-btn must be absent when appimage_reason is set"
+    );
+    assert!(
+        rt_blocked
+            .accessibility_json()
+            .to_string()
+            .contains("$APPIMAGE is a symlink")
+    );
 }

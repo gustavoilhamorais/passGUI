@@ -10,9 +10,10 @@ fi
 
 echo "==> Building static musl passgui-native-relay ($MUSL_TARGET)..." >&2
 cd "$ROOT_DIR"
-cargo build --release -p passgui-native-relay --target "$MUSL_TARGET" >&2
+cargo build --locked --release -p passgui-native-relay --target "$MUSL_TARGET" >&2
 
-BIN="$ROOT_DIR/target/$MUSL_TARGET/release/passgui-native-relay"
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT_DIR/target}"
+BIN="$TARGET_DIR/$MUSL_TARGET/release/passgui-native-relay"
 if [ "${1:-}" != "" ]; then
   install -m 0755 "$BIN" "$1"
 else

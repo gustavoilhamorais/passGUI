@@ -253,7 +253,12 @@ pub fn status_bar(s: &AppState, layout: Layout, p: Palette) -> El {
             .color(p.text_muted)
             .truncate(),
     );
-    status_frame(left, clipboard_status(s, p), p)
+    let right = row()
+        .gap(8.0)
+        .center_y()
+        .child(crate::ui::update_status_badge(s, p))
+        .child(clipboard_status(s, p));
+    status_frame(left, right, p)
 }
 
 /// Settings → Orkestia Vault: the connection, or a way to make one.

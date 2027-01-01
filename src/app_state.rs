@@ -201,6 +201,8 @@ pub enum ModalState {
     ConfirmFlatpakBrowser(Box<crate::browser::flatpak::FlatpakStatus>),
     /// The Orkestia Vault's screen: connecting, a secret's editor, its access, a confirmation.
     Orkestia(Box<OrkestiaDialog>),
+    /// Automatic update details, download progress, and install/manual handoff actions.
+    Update,
 }
 
 #[derive(Clone, Debug)]
@@ -313,6 +315,8 @@ pub struct AppState {
     /// Where `config.json` and `sites.json` live. `None` keeps them in memory (demo mode and
     /// tests); `Some(dir)` loads and saves there.
     pub config_dir: Option<PathBuf>,
+    /// Automatic update state machine and persisted floors.
+    pub update: crate::update::worker::AppUpdate,
 }
 
 impl AppState {
@@ -332,6 +336,7 @@ impl AppState {
             .as_deref()
             .map(|d| SiteIndex::load_from(&d.join("sites.json")))
             .unwrap_or_default();
+        let update = crate::update::worker::AppUpdate::load(config_dir.as_deref());
         let launch_orkestia = config.orkestia_at_launch().cloned();
         let sync_backend = if worker.is_none() {
             Some(Backends::new(backend, crate::orkestia::KeyStore::memory()))
@@ -381,6 +386,7 @@ impl AppState {
             passkey_job: None,
             browser_setup: crate::browser::hosts::Setup::default(),
             config_dir,
+            update,
         };
         if let Some(conn) = launch_orkestia {
             state.open_orkestia(conn);
@@ -495,6 +501,7 @@ impl AppState {
             passkey_job: None,
             browser_setup: crate::browser::hosts::Setup::default(),
             config_dir: None,
+            update: crate::update::worker::AppUpdate::for_demo(),
         }
     }
 
@@ -744,6 +751,7 @@ impl AppState {
         for resp in responses {
             self.apply_response(resp, tx.as_deref_mut());
         }
+        self.advance_pending_install(tx);
         true
     }
 
@@ -907,24 +915,29 @@ impl AppState {
                     Err(e) => self.set_toast(format!("git {op} failed: {e}"), true),
                 }
             }
-            // No lock screen over the Orkestia Vault's screen to say it.
-            WorkerResponse::GpgLocked { result: Ok(()) } if self.is_orkestia() => {
-                self.set_toast("Password store locked and GPG cache cleared", false)
+            WorkerResponse::GpgLocked { result } => {
+                if self.on_gpg_locked_for_update(tx) {
+                    return;
+                }
+                if self.is_orkestia() && result.is_ok() {
+                    self.set_toast("Password store locked and GPG cache cleared", false);
+                    return;
+                }
+                match (result, self.unlock.mode) {
+                    // The lock screen says it.
+                    (Ok(()), UnlockMode::Passphrase) => {}
+                    (Ok(()), UnlockMode::Keyring) => self.set_toast(
+                        if cfg!(target_os = "macos") {
+                            "Locked; Touch ID unlocks it on the next decrypt"
+                        } else {
+                            "Locked, but your desktop keyring will unlock it on the next decrypt"
+                        },
+                        false,
+                    ),
+                    (Ok(()), _) => self.set_toast("Vault locked and GPG cache cleared", false),
+                    (Err(e), _) => self.set_toast(format!("Vault locked (gpg-agent: {e})"), false),
+                }
             }
-            WorkerResponse::GpgLocked { result } => match (result, self.unlock.mode) {
-                // The lock screen says it.
-                (Ok(()), UnlockMode::Passphrase) => {}
-                (Ok(()), UnlockMode::Keyring) => self.set_toast(
-                    if cfg!(target_os = "macos") {
-                        "Locked; Touch ID unlocks it on the next decrypt"
-                    } else {
-                        "Locked, but your desktop keyring will unlock it on the next decrypt"
-                    },
-                    false,
-                ),
-                (Ok(()), _) => self.set_toast("Vault locked and GPG cache cleared", false),
-                (Err(e), _) => self.set_toast(format!("Vault locked (gpg-agent: {e})"), false),
-            },
             WorkerResponse::UnlockChecked(status) => {
                 self.unlock = status;
                 if std::mem::take(&mut self.lock_on_check)
@@ -942,6 +955,7 @@ impl AppState {
             }
             WorkerResponse::Setup(resp) => self.apply_setup(resp, tx),
             WorkerResponse::Vault(resp) => self.apply_vault(resp, tx),
+            WorkerResponse::Update(resp) => self.apply_update(resp, tx),
             WorkerResponse::PassphraseNeeded { retry } => {
                 self.engage_lock();
                 if let Some(lock) = self.lock.as_mut() {
@@ -1131,11 +1145,25 @@ impl AppState {
         let has_toast = self.toast.is_some();
         let has_autolock = self.auto_lock_armed();
         let has_prompt = self.passkey_prompt.is_some();
-        has_totp || has_clip || has_toast || has_autolock || has_prompt
+        let has_daily_update = self.config.update_checks_daily
+            && !self.update.package.is_source()
+            && self.update.has_key();
+        let has_update_install = self.update.status.is_installing();
+        has_totp
+            || has_clip
+            || has_toast
+            || has_autolock
+            || has_prompt
+            || has_daily_update
+            || has_update_install
     }
 
     pub fn tick(&mut self, tx: &mut Tx) -> bool {
         let mut changed = self.expire_passkey_prompt();
+        if self.maybe_start_daily_update_check(crate::update::worker::now_unix()) {
+            changed = true;
+        }
+        self.advance_pending_install(Some(tx));
         if let Some(toast) = &self.toast
             && Instant::now() >= toast.expires_at
         {

@@ -15,7 +15,6 @@ use super::workflows::SavedWorkflow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::fmt;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -433,13 +432,7 @@ impl Client {
             return Err(VaultError::NoKey);
         }
         let loopback = host_of(&conn.url).is_some_and(is_loopback);
-        let tls = ureq::tls::TlsConfig::builder()
-            .provider(ureq::tls::TlsProvider::Rustls)
-            .root_certs(ureq::tls::RootCerts::WebPki)
-            .unversioned_rustls_crypto_provider(Arc::new(
-                rustls::crypto::aws_lc_rs::default_provider(),
-            ))
-            .build();
+        let tls = crate::net::tls_config();
         let mut config = ureq::Agent::config_builder()
             .tls_config(tls)
             .https_only(!loopback)

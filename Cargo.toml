@@ -7,6 +7,10 @@ description = "Ultra-lightweight native GUI for the standard unix pass CLI passw
 keywords = ["pass", "password-manager", "gpg", "gui", "rune"]
 categories = ["gui", "cryptography", "command-line-utilities"]
 
+[features]
+default = []
+update-test = []
+
 [workspace]
 members = ["crates/passgui-touchid", "crates/passgui-ipc", "crates/passgui-native-relay"]
 
@@ -29,6 +33,14 @@ path = "src/pinentry/main.rs"
 [[bin]]
 name = "passgui-native-host"
 path = "src/native_host/main.rs"
+
+[[test]]
+name = "update_fetch"
+required-features = ["update-test"]
+
+[[test]]
+name = "update_e2e"
+required-features = ["update-test"]
 
 [dependencies]
 passgui-ipc = { path = "crates/passgui-ipc" }

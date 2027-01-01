@@ -62,6 +62,8 @@ pub struct AppConfig {
     pub orkestia_name: String,
     /// The vault opened at launch.
     pub vault: VaultKind,
+    /// Opt-in daily background update checks while passGUI is running.
+    pub update_checks_daily: bool,
 }
 
 impl Default for AppConfig {
@@ -80,6 +82,7 @@ impl Default for AppConfig {
             orkestia: None,
             orkestia_name: String::new(),
             vault: VaultKind::Pass,
+            update_checks_daily: false,
         }
     }
 }
@@ -183,8 +186,11 @@ mod tests {
         let loaded = AppConfig::load_from(&path);
         assert_eq!(loaded, cfg);
         assert_eq!(loaded.orkestia_at_launch(), cfg.orkestia.as_ref());
-        // An older config.json, without these fields, still opens the pass store.
+        // An older config.json, without these fields, still opens the pass store and keeps daily
+        // update checks off.
         std::fs::write(&path, r#"{"theme":"Dark"}"#).unwrap();
-        assert_eq!(AppConfig::load_from(&path).orkestia_at_launch(), None);
+        let older = AppConfig::load_from(&path);
+        assert_eq!(older.orkestia_at_launch(), None);
+        assert!(!older.update_checks_daily);
     }
 }

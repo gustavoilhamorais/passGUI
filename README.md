@@ -243,6 +243,26 @@ The browser extension, passkeys, the tray, deep search and git sync keep using t
 
 Every package ships `passgui-native-host` next to `passgui`.
 
+## Automatic Updates
+
+passGUI checks for signed releases in **Settings → Updates** (**Check now**, plus an opt-in daily background check while running). It never downloads or installs without your approval, never elevates, and never touches your password store.
+
+- **What a check sends:** a plain `GET` over HTTPS to GitHub Releases (`github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com`) with `User-Agent: passGUI` — no cookies, no credentials, no installed version, and no vault data.
+- **Verification:** `update.json` and its raw 64-byte Ed25519 signature (`update.json.sig`) are verified with passGUI's pinned public key (`RELEASE_KEY`) before JSON parsing. Releases must be unexpired, match OS/architecture/package, have a higher stable `MAJOR.MINOR.PATCH` version, and never regress below the highest verified version stored in `~/.config/passgui/updates.json` (mode `0600`). Downloaded artifacts are staged privately and checked for exact byte length and SHA-256.
+- **Per-package update paths:**
+  - **AppImage:** **Install and quit** stages the verified file beside `$APPIMAGE`, waits until vault work is idle, locks the vault and clears the secret clipboard, keeps the old image as `<name>.previous`, atomically renames the new image into place, and quits. On the next launch, passGUI removes `<name>.previous` and atomically refreshes copied native helpers (`passgui-native-host`, `passgui-launcher`, and the staged Flatpak `passgui-native-relay` where enabled) without modifying browser manifests or Flatpak overrides.
+  - **`.deb`:** downloads and verifies the `.deb` into `$XDG_DATA_HOME/passgui/updates/` (mode `0700`) and gives you the `sudo apt install <path>` command to run manually.
+  - **macOS (`.dmg` / `passGUI.app`):** **untested on Mac hardware**; macOS DMGs stay out of the signed release manifest until verified on a real Mac (including Gatekeeper quarantine preservation and Touch ID via the new `passgui-pinentry`).
+  - **Browser extensions:** downloads verified Chromium/Firefox ZIPs into `$XDG_DATA_HOME/passgui/updates/` with manual reload steps; passGUI never extracts them.
+  - **Source builds:** no automatic background checks; rebuild the signed commit hash shown in the update dialog manually.
+- **Restoring `.previous` (AppImage):** if a new AppImage fails to start, restore the previous version from a terminal:
+  ```bash
+  mv /path/to/passGUI.AppImage.previous /path/to/passGUI.AppImage
+  ```
+- **Upgrading from v0.4.0:** passGUI 0.4.0 has no updater, so upgrading from 0.4.0 requires one manual install from GitHub Releases. Builds without a pinned `RELEASE_KEY` keep update checks disabled and make no network requests.
+
+For maintainers creating signed releases, see [docs/releasing.md](docs/releasing.md).
+
 ## Testing
 
 All tests use isolated ephemeral `GNUPGHOME` and `PASSWORD_STORE_DIR` temporary directories and never touch your real password store:
