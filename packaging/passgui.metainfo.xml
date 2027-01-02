@@ -22,4 +22,7 @@
     <category>Utility</category>
     <category>Security</category>
   </categories>
+  <releases>
+    <release version="0.5.0" date="2027-01-02"/>
+  </releases>
 </component>
